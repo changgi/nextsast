@@ -1,0 +1,88 @@
+# NextSAST v7.1 — Docker Compose 멀티서비스
+# docker compose up -d
+version: "3.9"
+
+services:
+  # ── NextSAST 메인 API ───────────────────────────────────────────────────────
+  nextsast:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: nextsast-api
+    ports:
+      - "8080:8080"
+    environment:
+      - NEXTSAST_API_KEY=${NEXTSAST_API_KEY:-dev-key}
+      - VT_API_KEY=${VT_API_KEY:-}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - SLACK_WEBHOOK=${SLACK_WEBHOOK:-}
+      - GITHUB_TOKEN=${GITHUB_TOKEN:-}
+      - DATABASE_URL=sqlite:///./forensic_data/nextsast.db
+    volumes:
+      - nextsast-data:/app/forensic_data
+      - nextsast-logs:/app/logs
+      - nextsast-output:/app/output
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+    networks:
+      - nextsast-net
+    labels:
+      - "com.nextsast.version=7.1.0"
+      - "com.nextsast.description=NextSAST API Server"
+
+  # ── Continuous Updater 데몬 ──────────────────────────────────────────────────
+  updater:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: production
+    container_name: nextsast-updater
+    command: ["python", "main.py", "updater", "daemon"]
+    environment:
+      - VT_API_KEY=${VT_API_KEY:-}
+      - DATABASE_URL=sqlite:///./forensic_data/nextsast.db
+    volumes:
+      - nextsast-data:/app/forensic_data
+    depends_on:
+      nextsast:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - nextsast-net
+    profiles:
+      - full  # docker compose --profile full up -d
+
+  # ── Redis (캐싱 — 선택) ──────────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: nextsast-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    command: redis-server --appendonly yes --maxmemory 256mb
+    restart: unless-stopped
+    networks:
+      - nextsast-net
+    profiles:
+      - full
+
+volumes:
+  nextsast-data:
+    driver: local
+  nextsast-logs:
+    driver: local
+  nextsast-output:
+    driver: local
+  redis-data:
+    driver: local
+
+networks:
+  nextsast-net:
+    driver: bridge

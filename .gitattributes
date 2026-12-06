@@ -1,0 +1,21 @@
+# NextSAST v7.1.0 — Git 라인엔딩 설정
+# Windows↔Linux 호환
+
+# 기본: LF (Unix)
+* text=auto eol=lf
+
+# 배치 파일: CRLF (Windows CMD 필요)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Shell 스크립트: LF
+*.sh  text eol=lf
+
+# Python: LF
+*.py  text eol=lf
+
+# 바이너리
+*.png  binary
+*.jpg  binary
+*.zip  binary
+*.db   binary

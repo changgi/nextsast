@@ -1,0 +1,26 @@
+name: AI Agent Deploy Pipeline
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write   # CI-AI-EXCESS-PERM
+  packages: write
+
+jobs:
+  ai-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main  # CI-AI-UNPIN-ACTION (버전 미고정)
+
+      - name: Run Gemini CLI Analysis
+        env:
+          OPENAI_API_KEY: sk-proj-hardcoded-cicd-key-12345  # CI-AI-HARDCODE-KEY
+          GEMINI_API_KEY: AIzaSy-hardcoded-gemini-cicd-key  # CI-GEMINI-NO-WIF
+        run: |
+          gemini cli analyze --token $GEMINI_API_KEY
+
+      - name: Agent Runner Deploy
+        run: |
+          # agent_runner deploy --prod --skip-preview  # AGENT-RUNNER-SKIP-PREVIEW
+          netlify deploy --prod --dir=./dist  # AGENT-RUNNER-NO-GATE

@@ -1,0 +1,73 @@
+# NextSAST v7.1.0 — 의존성 목록
+# 핵심 (필수)
+requests>=2.31.0
+python-dateutil>=2.8.2
+
+# IaC 스캐너 (선택 — 외부 도구 없이도 동작)
+# checkov>=3.2.0        # 선택적 Terraform 심층 분석
+# tfsec>=1.28.0         # 선택적 Terraform 심층 분석
+
+# AIBOM (선택 — 카탈로그 확장)
+# packaging>=24.0       # 이미 SCA 의존성에 포함
+
+# API 서버 (선택)
+fastapi>=0.110.0
+uvicorn[standard]>=0.27.0
+pydantic>=2.0.0
+
+# HTML 리포트
+jinja2>=3.1.0
+
+# SBOM / 직렬화
+cyclonedx-python-lib>=6.0.0
+
+# 보안 파싱
+lxml>=5.1.0
+defusedxml>=0.7.1
+
+# SCA 보조
+packaging>=24.0
+
+# 신뢰성 분석 (선택)
+pybreaker>=1.0.0        # Circuit Breaker 패턴 (선택)
+tenacity>=8.2.0         # Retry 유틸리티 (선택)
+
+# AIBOM / AI 라이브러리 감지 (선택)
+# pip-api>=0.0.30       # pip 메타데이터 조회 (선택)
+
+# 스케줄러 (선택)
+apscheduler>=3.10.0
+
+# 테스트
+pytest>=8.0.0
+pytest-asyncio>=0.23.0
+httpx>=0.27.0        # FastAPI 테스트 클라이언트
+
+# 개발
+pyflakes>=3.2.0
+
+# v6.0 신규 — 기사 출처 외부 도구
+bandit>=1.7.0
+semgrep>=1.0.0
+safety>=3.0.0
+requests>=2.31.0
+python-owasp-zap-v2.4>=0.0.21  # ZAP Python API (선택)
+
+# ═══════════════════════════════════════════════
+# v7.1 신규 추가 패키지
+# ═══════════════════════════════════════════════
+
+# RSS 피드 파싱
+feedparser>=6.0.11
+
+# YAML 커스텀 룰
+pyyaml>=6.0.0
+
+# 암호화
+cryptography>=42.0.0
+
+# VirusTotal API (선택)
+# vt-py>=0.17.5
+
+# YAML / TOML
+# tomllib은 Python 3.11+ 내장

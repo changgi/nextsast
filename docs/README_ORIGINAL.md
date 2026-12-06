@@ -1,0 +1,220 @@
+# NextSAST v7.1.0 — OmniSAST Quantum Defense
+
+> **전 세계 최고 수준의 정적 애플리케이션 보안 테스팅 플랫폼**  
+> 국가기록원 기록관리교육센터 | 2026-03-15
+
+[![Tests](https://img.shields.io/badge/tests-520%20passed-brightgreen)](scripts/test_api_live.py)
+[![API](https://img.shields.io/badge/API-212%20endpoints-blue)](api/api_server.py)
+[![Rules](https://img.shields.io/badge/rules-154개-orange)](rules/)
+[![Python](https://img.shields.io/badge/python-3.9%2B-blue)](requirements.txt)
+[![Platform](https://img.shields.io/badge/platform-Win%20%7C%20Mac%20%7C%20Linux-lightgrey)](utils/compat.py)
+
+---
+
+## 🚀 빠른 시작
+
+```bash
+# Linux / macOS
+bash install.sh
+python3 main.py serve           # → http://localhost:8080/docs
+
+# Windows
+install.bat
+run.bat
+
+# Docker (모든 OS)
+docker compose up -d
+```
+
+---
+
+## 📊 핵심 수치
+
+| 항목 | 수치 | 참조 |
+|------|------|------|
+| Ultra SAST Rules | 135개 (핵심) + 19개 (멀티언어) | OWASP·CWE·KISA 기반 |
+| 지원 언어 | 24개 | Python·Java·Kotlin·Swift·Rust·TypeScript·R 등 |
+| API 엔드포인트 | 212개 | FastAPI + WebSocket |
+| AI 에이전트 | 21개 (A1~A21) | A19: Claude API Guardian |
+| 테스트 | 520 passed, 0 failed ✅ | pytest |
+| CVE 소스 | 8개 통합 | NVD·CISA·CIRCL·KISA·CVE.org·OSV·CVEDetails·Snyk |
+| 역사 DB | CWE 9년·OWASP 9판본·ISMS-P 9개정 | 2003~2026 |
+| ISMS-P 2023 | 99개 통제 기준 | [isms.kisa.or.kr](https://isms.kisa.or.kr) |
+| KISA 가이드 | 17개 (한국 특화 4개) | [kisa.or.kr](https://www.kisa.or.kr) |
+| PQC 표준 | NIST FIPS 203/204/205 (2024.08) | ML-KEM·ML-DSA·SLH-DSA |
+| 참조 소스 | 32개 | NVD·CISA·MITRE·OWASP·NIST·KISA 등 |
+
+---
+
+## 🗂️ 주요 기능
+
+### ⚛️ OmniCVE Fusion Engine
+- **8개 CVE 소스** 실시간 통합: NVD · CISA KEV · CIRCL VL · KISA KNVD · CVE.org · OSV.dev · CVEDetails · Snyk
+- **7차원 Quantum Risk Score (QRS)**: CVSS(30%) + EPSS(25%) + KEV(20%) + 시간(10%) + 복잡도(7%) + KR관련성(4%) + 사이팅(8%)
+- Log4Shell 실측: QRS **96.25/100 [CRITICAL]**
+- CWE→CAPEC→ATT&CK **15개 3중 매핑**
+- **역사 DB**: CWE Top25(2011~2026) · OWASP Top10(2003~2026) · ISMS-P(2013~2026)
+- 증분 업데이트: P1(5분) ~ P5(7일) 자동 수집
+
+### 🔬 SAST 엔진
+- Ultra Rules **135개** + 멀티언어 확장 **19개** (Kotlin·Swift·Rust·TypeScript·R)
+- PQC 탐지: RSA·ECDSA·MD5 양자 취약 알고리즘 자동 탐지
+- WebSocket 실시간 스캔: `/ws/scan-live`
+
+### 🛡️ Sysinternals+
+- Process Explorer · TCPView · Autoruns(**36개** 위치) · RAMMap
+- VirusTotal **20개** 신뢰 엔진 (AhnLab-V3·ALYac 🇰🇷 포함)
+- SIGMA **30개** 규칙 (한국 APT 전용 3개)
+
+### 🤖 AI 에이전트 21개
+- **A19 AI Guardian**: Claude API 기반 자연어 취약점 설명·수정 (폴백 모드 지원)
+- Risk Intelligence Graph (RIG) 통합
+
+### ⚖️ 컴플라이언스
+- **ISMS-P 2023**: 99개 통제 기준 · 취약점→통제 자동 매핑
+- **KISA 가이드**: SV-1~SV-EG-2 (주민번호·전자정부 한국 특화)
+- SARIF 2.1.0 · VEX CycloneDX 1.6 · 법적 증거 Chain of Custody
+
+### 🔐 Post-Quantum Cryptography
+- NIST FIPS 203 (ML-KEM/Kyber) · FIPS 204 (ML-DSA/Dilithium) · FIPS 205 (SLH-DSA/SPHINCS+)
+- 4단계 전환 로드맵 (즉시~2030+)
+
+### 🇰🇷 한국 특화
+- KISA KNVD 한국 취약점 DB (KR 관련성 ×3.0)
+- 전자정부 프레임워크 MyBatis `${}` 탐지 (SV-EG-1)
+- 주민등록번호 평문 저장 탐지 (SV-40, 개인정보보호법 §24)
+- KR APT: Kimsuky · Lazarus · Andariel · APT37 (MITRE ATT&CK G0094·G0032)
+
+---
+
+## 📡 API 주요 엔드포인트
+
+```bash
+# 헬스체크
+GET  /health
+
+# QRS 계산 (Log4Shell)
+POST /api/v1/omnicve/qrs/calculate
+     {"cvss":10.0,"epss":0.97,"in_kev":true}
+
+# CWE Top 25 (2023)
+GET  /api/v1/omnicve/cwe/top25
+
+# 역사 DB
+GET  /api/v1/history/cwe/2023
+GET  /api/v1/history/owasp/2021
+GET  /api/v1/history/isms/2026
+POST /api/v1/history/update           # 증분 업데이트
+
+# KISA 가이드
+GET  /api/v1/kisa/guides
+GET  /api/v1/kisa/guide/SV-1
+GET  /api/v1/kisa/crypto/MD5
+
+# PQC
+GET  /api/v1/pqc/check/RSA-2048
+GET  /api/v1/pqc/migration-guide
+
+# 멀티언어 스캔 (24개 언어)
+POST /api/v1/scan/multilang           {"path":"./src","max_files":200}
+
+# ISMS-P 자동 매핑
+POST /api/v1/isms/map
+
+# Swagger UI
+GET  /docs
+```
+
+---
+
+## 🏗️ 프로젝트 구조
+
+```
+nextsast_v5/
+├── api/                    # FastAPI 서버 (212개 엔드포인트)
+├── agents/                 # AI 에이전트 21개 (A1~A21)
+├── agent_ext/              # A19 AI Guardian (Claude API)
+├── cve_pipeline/           # OmniCVE Fusion Engine + 역사 DB
+├── scanner/                # 멀티언어 스캐너 + PQC + Zero-Day
+├── rules/world_class/      # Ultra Rules (135+19개)
+├── forensic/               # Sysinternals+ 포렌식 엔진
+├── compliance/             # ISMS-P 2023 매핑
+├── kisa/                   # KISA SW 보안약점 가이드
+├── global_intel/           # 글로벌 인텔리전스 (21개 기관)
+├── reports/                # SARIF·VEX·Snyk 리포터
+├── utils/                  # 크로스플랫폼 compat.py
+├── scripts/                # health_check·benchmark·test_api_live
+├── install.sh              # Linux/macOS 설치
+├── install.bat             # Windows 설치
+├── run.bat                 # Windows API 서버 실행
+├── make_all.bat            # Windows 전체 분석
+├── Dockerfile              # 멀티스테이지 빌드
+└── docker-compose.yml      # 멀티서비스
+```
+
+---
+
+## 📚 참조 데이터소스 (32개)
+
+| # | 소스 | URL |
+|---|------|-----|
+| 1 | NVD NIST | https://nvd.nist.gov/ |
+| 2 | CISA KEV | https://www.cisa.gov/known-exploited-vulnerabilities-catalog |
+| 3 | CIRCL VL | https://cve.circl.lu/ |
+| 4 | KISA KNVD | https://knvd.krcert.or.kr |
+| 5 | CVE.org | https://www.cve.org/ |
+| 6 | OSV.dev | https://osv.dev/ |
+| 7 | Snyk | https://security.snyk.io/ |
+| 8 | CVEDetails | https://www.cvedetails.com/vulnerability-list/ |
+| 9 | Tenable VPR | https://www.tenable.com/cve/updated |
+| 10 | FastCVE | https://github.com/binareio/FastCVE |
+| 11 | CWE MITRE | https://cwe.mitre.org/ |
+| 12 | CWE Top 25 | https://cwe.mitre.org/top25/ |
+| 13 | CWE v4.19.1 | https://cwe.mitre.org/data/downloads.html |
+| 14 | OWASP Top 10 | https://owasp.org/Top10/ |
+| 15 | MITRE ATT&CK | https://attack.mitre.org/ |
+| 16 | CAPEC | https://capec.mitre.org/ |
+| 17 | NIST PQC | https://csrc.nist.gov/projects/post-quantum-cryptography |
+| 18 | NIST FIPS 203 | https://csrc.nist.gov/pubs/fips/203/final |
+| 19 | NIST FIPS 204 | https://csrc.nist.gov/pubs/fips/204/final |
+| 20 | NIST FIPS 205 | https://csrc.nist.gov/pubs/fips/205/final |
+| 21 | Sysinternals | https://learn.microsoft.com/en-us/sysinternals/downloads/ |
+| 22 | Nexpose | https://help.rapid7.com/nexpose/ko-kr/Files/glossary.html |
+| 23 | KISA SW가이드 | https://www.kisa.or.kr/ |
+| 24 | ISMS-P | https://isms.kisa.or.kr/ |
+| 25 | 개인정보보호법 | https://www.law.go.kr/lsInfoP.do?lsiSeq=249803 |
+| 26 | SLSA | https://slsa.dev/ |
+| 27 | CIS Docker | https://www.cisecurity.org/benchmark/docker |
+| 28 | CIS K8s | https://www.cisecurity.org/benchmark/kubernetes |
+| 29 | po3nyo XSS | https://po3nyo.tistory.com/91 |
+| 30 | po3nyo SQLi | https://po3nyo.tistory.com/92 |
+| 31 | po3nyo Path | https://po3nyo.tistory.com/93 |
+| 32 | po3nyo XXE | https://po3nyo.tistory.com/95 |
+
+---
+
+## 🔧 환경 설정
+
+```bash
+# .env 파일
+NEXTSAST_API_KEY=your-key
+ANTHROPIC_API_KEY=your-claude-key   # A19 AI Guardian용
+VT_API_KEY=your-vt-key              # VirusTotal용
+SLACK_WEBHOOK=https://hooks.slack.com/...
+GITHUB_TOKEN=ghp_...
+```
+
+---
+
+## 📅 버전 이력
+
+| 버전 | 날짜 | 주요 변경 |
+|------|------|---------|
+| v7.1.0 | 2026-03-15 | OmniCVE·역사DB·PQC·멀티언어·크로스플랫폼 완성 |
+| v7.0.0 | 2025-12-01 | Sysinternals+·AI에이전트·ISMS-P 통합 |
+| v6.0.0 | 2025-06-01 | Ultra Rules·포렌식엔진·글로벌인텔리전스 |
+| v5.0.0 | 2024-12-01 | 초기 SAST 엔진 |
+
+---
+
+**국가기록원 기록관리교육센터** | NextSAST v7.1.0 | 2026-03-15

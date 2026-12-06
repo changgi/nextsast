@@ -1,0 +1,75 @@
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# ── 가상환경 ──────────────────────────────────────────────────────────────────
+venv/
+.venv/
+env/
+.env/
+ENV/
+
+# ── 테스트 / 커버리지 ─────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+nosetests.xml
+pytest.xml
+
+# ── NextSAST 결과물 ───────────────────────────────────────────────────────────
+nextsast-results/
+nextsast-iac/
+nextsast-rel/
+nextsast-aibom/
+nextsast-sarif/
+ci-configs/
+aibom_report/
+*.cyclonedx.json
+iac_report.json
+reliability_report.json
+aibom_summary.json
+
+# ── DB / 데이터 ───────────────────────────────────────────────────────────────
+*.db
+*.sqlite
+*.sqlite3
+data/
+
+# ── 환경변수 ──────────────────────────────────────────────────────────────────
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+secrets.yaml
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# ── 로그 ──────────────────────────────────────────────────────────────────────
+*.log
+logs/
+
+# --- archive: secrets (added 2026-12-06) ---
+private/
+secrets/
+*.pem
+*.key
+*.p12
+*.pfx
+config.local.*
+config.secret.*

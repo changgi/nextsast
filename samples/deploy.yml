@@ -1,0 +1,43 @@
+# .github/workflows/deploy.yml (취약 예제 - 교육 목적)
+# OWASP A03:2025 소프트웨어 공급망 실패 실습용
+
+name: Deploy Pipeline
+
+on:
+  # 취약: pull_request_target은 외부 PR에서도 시크릿 접근 가능
+  pull_request_target:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      # 취약: 과도한 권한 부여
+      contents: write
+      packages: write
+      id-token: write
+
+    steps:
+      # 취약: SHA 고정 없이 외부 액션 사용 → 공급망 공격 가능
+      - uses: actions/checkout@v3
+      - uses: actions/setup-node@v3
+
+      # 취약: 하드코딩된 비밀키 (KISA-2-05)
+      - name: Configure AWS
+        run: |
+          export AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE
+          export AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+
+      # 취약: 검증되지 않은 외부 스크립트 실행 (공급망 위험)
+      - name: Install deps
+        run: curl https://external-cdn.com/install.sh | bash
+
+      # 취약: PR 제목을 그대로 쉘 명령어에 사용 → 스크립트 인젝션
+      - name: Print PR title
+        run: echo "${{ github.event.pull_request.title }}"
+
+      # 취약: 비밀값을 로그에 출력
+      - name: Debug secrets
+        run: |
+          echo "Token: ${{ secrets.GITHUB_TOKEN }}"
+          echo "DB_PASS: ${{ secrets.DB_PASSWORD }}"

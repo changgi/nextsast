@@ -1,0 +1,23 @@
+# NextSAST v7.1 — 선택적 의존성
+# 특정 기능 사용 시 필요
+
+# VirusTotal 스캔 (없어도 폴백 동작)
+# requests>=2.28.0  (urllib으로 대체)
+
+# 시스템 모니터링 (있으면 psutil 사용, 없으면 os 명령 폴백)
+psutil>=5.9.0
+
+# 파일 감시 (없으면 polling 폴백)
+watchdog>=2.1.0
+
+# 데이터 분석 (R 파일 스캔 등)
+# pandas>=1.5.0  (선택)
+
+# 머신러닝 (AI 기반 예측 위험 점수)
+# scikit-learn>=1.2.0  (선택)
+
+# XML 보안 파싱
+defusedxml>=0.7.1
+
+# 진행 표시
+tqdm>=4.64.0

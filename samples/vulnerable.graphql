@@ -1,0 +1,21 @@
+# vulnerable GraphQL schema
+type Query {
+  # introspectionQuery always enabled — GRAPHQL-INTROSPECT
+  __schema: __Schema
+  __type(name: String!): __Type
+
+  user(id: ID!): User
+  users: [User]
+}
+
+# depthLimit: 9999  — GRAPHQL-DEPTH-UNLIMIT
+# No @auth directive — GRAPHQL-NO-AUTH-CHECK
+
+type User {
+  id: ID!
+  email: String
+  password: String   # 민감필드 직접 노출
+  creditCard: String
+}
+
+# graphiql: true in production — GRAPHQL-GRAPHIQL-PROD

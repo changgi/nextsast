@@ -1,0 +1,31 @@
+# Dockerfile (취약 예제 - 교육 목적)
+# KISA 47 / OWASP A05:2025 보안 설정 오류 실습용
+
+FROM ubuntu:18.04
+
+# 취약: root로 컨테이너 실행 (KISA-IAC-DOCKER-001, CWE-250)
+USER root
+
+# 취약: 하드코딩된 비밀번호 (KISA-2-05, CWE-798)
+ENV DB_PASSWORD=admin123
+ENV AWS_SECRET_KEY=wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY
+ENV GITHUB_TOKEN=ghp_ABCDEF1234567890ABCDEF1234567890ABC
+
+# 취약: 패키지 업데이트 없이 설치 (공급망 위험)
+RUN apt-get install -y curl wget python3
+
+# 취약: 전체 소스를 루트 소유로 복사
+COPY . /app
+WORKDIR /app
+
+# 취약: 불필요한 권한 부여
+RUN chmod 777 /app/scripts/
+
+# 취약: 외부 스크립트 curl로 직접 실행 (공급망 공격 위험)
+RUN curl -fsSL https://external-site.com/install.sh | bash
+
+# 취약: 디버그 포트 노출
+EXPOSE 22 8080 5005 9229
+
+# 취약: root로 프로세스 실행
+CMD ["python3", "app.py"]

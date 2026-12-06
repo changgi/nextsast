@@ -1,0 +1,226 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# NextSAST v5.0 — GitHub Actions CI/CD 파이프라인
+# Trigger: push(main/develop), pull_request(main)
+# ══════════════════════════════════════════════════════════════════════════════
+name: NextSAST CI
+
+on:
+  push:
+    branches: [ main, develop, "release/**" ]
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # 매일 오전 2시 (KST 11시) CVE DB 동기화
+    - cron: "0 17 * * *"
+  workflow_dispatch:
+    inputs:
+      severity:
+        description: "최소 심각도 (CRITICAL/HIGH/MEDIUM/LOW)"
+        required: false
+        default: "HIGH"
+      scan_path:
+        description: "스캔 대상 경로"
+        required: false
+        default: "."
+
+env:
+  PYTHON_VERSION: "3.11"
+  MIN_SEVERITY: ${{ github.event.inputs.severity || 'HIGH' }}
+  SCAN_PATH: ${{ github.event.inputs.scan_path || '.' }}
+
+jobs:
+  # ── 코드 품질 검사 ──────────────────────────────────────────────────────────
+  lint:
+    name: 코드 품질 검사
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: 의존성 설치
+        run: pip install pyflakes
+
+      - name: 문법 검사 (py_compile)
+        run: |
+          echo "=== 문법 검사 ==="
+          ERRORS=0
+          for f in $(find . -name "*.py" | grep -v __pycache__ | sort); do
+            python -m py_compile "$f" 2>&1 || ERRORS=$((ERRORS+1))
+          done
+          [ $ERRORS -eq 0 ] && echo "✓ ZERO SYNTAX ERROR" || exit 1
+
+      - name: 정적 분석 (pyflakes)
+        run: |
+          echo "=== pyflakes 정적 분석 ==="
+          WARNINGS=0
+          for f in $(find . -name "*.py" | grep -v __pycache__ | sort); do
+            w=$(python -m pyflakes "$f" 2>&1 \
+              | grep -v "imported but unused" \
+              | grep -v "redefinition of unused")
+            [ -n "$w" ] && { echo "$w"; WARNINGS=$((WARNINGS+1)); }
+          done
+          [ $WARNINGS -eq 0 ] && echo "✓ ZERO WARNING" || exit 1
+
+  # ── 단위 테스트 ────────────────────────────────────────────────────────────
+  test:
+    name: 단위 테스트 (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    needs: lint
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+      fail-fast: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python ${{ matrix.python-version }} 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: 의존성 설치
+        run: |
+          pip install pytest pytest-asyncio pytest-cov httpx
+          pip install -r requirements.txt || true
+
+      - name: 테스트 실행
+        run: |
+          python -m pytest tests/ \
+            -v --tb=short \
+            --cov=. \
+            --cov-omit="tests/*,samples/*" \
+            --cov-report=xml:coverage.xml \
+            --cov-report=term-missing \
+            -q
+
+      - name: 커버리지 업로드
+        uses: codecov/codecov-action@v4
+        if: matrix.python-version == '3.11'
+        with:
+          file: coverage.xml
+          flags: unittests
+          fail_ci_if_error: false
+
+  # ── SAST 자체 스캔 (Self-Scan) ─────────────────────────────────────────────
+  self-scan:
+    name: NextSAST Self-Scan
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: 의존성 설치
+        run: pip install requests python-dateutil jinja2 || true
+
+      - name: SAST 스캔 (소스 코드 자체 검사)
+        id: sast_scan
+        run: |
+          python main.py \
+            --path . \
+            --severity ${{ env.MIN_SEVERITY }} \
+            --report json \
+            --output-dir ./nextsast-results \
+            --enable-agents \
+          ; echo "exit_code=$?" >> $GITHUB_OUTPUT
+        continue-on-error: true
+
+      - name: IaC 스캔
+        run: |
+          python main.py iac \
+            --path . \
+            --severity HIGH \
+            --json \
+            --output-dir ./nextsast-results \
+            --no-color \
+          || true
+
+      - name: AIBOM 생성
+        run: |
+          python main.py aibom \
+            --path . \
+            --project nextsast \
+            --output-dir ./nextsast-results \
+            --no-color \
+          || true
+
+      - name: 스캔 결과 아티팩트 저장
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nextsast-scan-results-${{ github.sha }}
+          path: nextsast-results/
+          retention-days: 30
+
+      - name: CRITICAL 발견 시 실패
+        if: steps.sast_scan.outputs.exit_code == '2'
+        run: |
+          echo "::error::CRITICAL 보안 취약점 발견 — 배포 차단"
+          exit 2
+
+  # ── CVE 동기화 (스케줄) ────────────────────────────────────────────────────
+  cve-sync:
+    name: CVE DB 동기화
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: 의존성 설치
+        run: pip install requests python-dateutil
+
+      - name: CVE 동기화 (NVD + KISA)
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: |
+          python main.py cve-sync \
+            --full \
+            --sync-kisa \
+            ${{ env.NVD_API_KEY != '' && '--nvd-key $NVD_API_KEY' || '' }} \
+          || true
+
+  # ── 릴리스 패키지 빌드 ────────────────────────────────────────────────────
+  release:
+    name: 릴리스 패키지 빌드
+    runs-on: ubuntu-latest
+    needs: [lint, test, self-scan]
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Python 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: 빌드 도구 설치
+        run: pip install build
+
+      - name: 패키지 빌드
+        run: python -m build
+
+      - name: GitHub Release 생성
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          body_path: CHANGELOG.md
+          draft: false
+          prerelease: false

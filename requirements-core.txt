@@ -1,0 +1,22 @@
+# NextSAST v7.1 — 핵심 의존성 (표준라이브러리 + 최소 외부)
+# 이 파일만으로 핵심 기능 동작 가능
+
+# 웹 프레임워크 (API 서버용)
+fastapi>=0.100.0
+uvicorn>=0.20.0
+
+# 데이터 검증
+pydantic>=2.0.0
+
+# HTTP 클라이언트 (requests fallback)
+# urllib3은 표준라이브러리 urllib으로 대체 가능
+
+# 암호화
+cryptography>=40.0.0
+
+# YAML (Kubernetes 설정 파싱)
+pyyaml>=6.0
+
+# 표준라이브러리 (설치 불필요 — 문서 목적)
+# sqlite3, pathlib, re, json, logging, threading
+# hashlib, os, sys, io, datetime, urllib, collections

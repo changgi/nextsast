@@ -1,0 +1,39 @@
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.pytest_cache/
+**/htmlcov/
+**/.coverage
+**/coverage.xml
+
+# 테스트
+tests/
+
+# 개발 도구
+.git/
+.github/
+.gitignore
+*.md
+!README.md
+!CHANGELOG.md
+
+# 빌드 결과
+dist/
+build/
+*.egg-info/
+
+# 결과물
+nextsast-results/
+nextsast-iac/
+nextsast-rel/
+nextsast-aibom/
+nextsast-sarif/
+ci-configs/
+
+# 샘플 (불필요)
+samples/
+
+# 설정
+pytest.ini
+pyproject.toml
+Makefile

@@ -1,0 +1,201 @@
+# NextSAST v7.1.0 — GitHub Actions CI/CD
+# 참조: github.com/actions | OASIS SARIF 2.1.0
+name: NextSAST Security Scan
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '0 2 * * *'   # 매일 새벽 2시 자동 스캔
+  workflow_dispatch:
+    inputs:
+      severity:
+        description: '최소 심각도 (CRITICAL/HIGH/MEDIUM/LOW)'
+        required: false
+        default: 'HIGH'
+
+env:
+  PYTHON_VERSION: '3.11'
+  NEXTSAST_VERSION: '7.1.0'
+
+jobs:
+  # ── 1. 코드 품질 점검 ───────────────────────────────────────────────────────
+  lint:
+    name: 코드 품질
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ env.PYTHON_VERSION }}' }
+      - name: 린트 설치
+        run: pip install flake8 mypy -q
+      - name: flake8 검사
+        run: flake8 . --max-line-length=120 --exclude=__pycache__,.git --count
+        continue-on-error: true
+      - name: 컴파일 검사
+        run: |
+          python -m py_compile api/api_server.py
+          python -m py_compile main.py
+          echo "✅ 컴파일 OK"
+
+  # ── 2. 전체 테스트 ──────────────────────────────────────────────────────────
+  test:
+    name: 전체 테스트 (520개)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ['3.9', '3.10', '3.11', '3.12']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ matrix.python-version }}' }
+      - name: 의존성 설치
+        run: pip install -r requirements.txt -q
+      - name: 테스트 실행
+        run: |
+          python -m pytest tests/ -q --tb=short \
+            --junitxml=test-results-${{ matrix.python-version }}.xml
+      - name: 테스트 결과 업로드
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results-${{ matrix.python-version }}
+          path: test-results-*.xml
+
+  # ── 3. NextSAST SAST 스캔 ───────────────────────────────────────────────────
+  sast:
+    name: SAST 보안 스캔
+    runs-on: ubuntu-latest
+    needs: test
+    permissions:
+      security-events: write   # SARIF 업로드
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ env.PYTHON_VERSION }}' }
+      - name: 의존성 설치
+        run: pip install -r requirements.txt -q
+      - name: Ultra Rules SAST 스캔
+        run: |
+          python -c "
+          import sys; sys.path.insert(0, '.')
+          from scanner.multilang_scanner import MultiLangScanner
+          r = MultiLangScanner().scan_directory('.', max_files=200)
+          print(f'스캔: {r[\"scanned_files\"]}파일, 발견: {r[\"total\"]}건')
+          print(f'CRITICAL: {r[\"by_severity\"][\"CRITICAL\"]}')
+          import json; json.dump(r, open('scan-results.json','w'))
+          "
+      - name: SARIF 생성
+        run: |
+          python -c "
+          import sys, json; sys.path.insert(0, '.')
+          findings = json.load(open('scan-results.json'))['findings']
+          from reports.unified_sarif import build_unified_sarif
+          sarif = build_unified_sarif(code_findings=findings)
+          json.dump(sarif, open('results.sarif','w'))
+          print(f'SARIF: {len(sarif[\"runs\"][0][\"results\"])}개 결과')
+          "
+      - name: SARIF → GitHub Code Scanning
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: results.sarif
+          category: nextsast-${{ env.NEXTSAST_VERSION }}
+      - name: 스캔 결과 아티팩트
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-results
+          path: |
+            scan-results.json
+            results.sarif
+
+  # ── 4. PQC 감사 ─────────────────────────────────────────────────────────────
+  pqc:
+    name: PQC 양자내성 감사
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ env.PYTHON_VERSION }}' }
+      - name: 의존성 설치
+        run: pip install -r requirements.txt -q
+      - name: NIST PQC 감사 (FIPS 203/204/205)
+        run: |
+          python -c "
+          import sys; sys.path.insert(0,'.')
+          from scanner.quantum_safe_auditor import QuantumSafeAuditor
+          r = QuantumSafeAuditor().scan_directory('.')
+          print(f'PQC: {r[\"total\"]}건 발견 (CRITICAL={r[\"critical\"]})')
+          if r['critical'] > 0:
+              print('⚠️ 양자 취약 알고리즘 발견 — 마이그레이션 필요')
+              for f in r['findings'][:3]:
+                  print(f'  {f[\"filepath\"]}:{f[\"line\"]} — {f[\"algorithm\"]}')
+          "
+
+  # ── 5. 공급망 보안 ──────────────────────────────────────────────────────────
+  supply-chain:
+    name: 공급망 보안 (SLSA)
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ env.PYTHON_VERSION }}' }
+      - name: 의존성 설치
+        run: pip install -r requirements.txt -q
+      - name: 타이포스쿼팅·공급망 점검
+        run: |
+          python -c "
+          import sys; sys.path.insert(0,'.')
+          from scanner.supply_chain_analyzer import SupplyChainAnalyzer
+          a = SupplyChainAnalyzer()
+          r = a.analyze_requirements('requirements.txt')
+          crit = [f for f in r if f.get('severity')=='CRITICAL']
+          print(f'공급망: {len(r)}건 (CRITICAL={len(crit)})')
+          slsa = a.slsa_assessment()
+          print(f'SLSA 레벨: {slsa[\"current_level\"]}')
+          "
+
+  # ── 6. ISMS-P 컴플라이언스 점검 ─────────────────────────────────────────────
+  compliance:
+    name: ISMS-P 2023 컴플라이언스
+    runs-on: ubuntu-latest
+    needs: sast
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ env.PYTHON_VERSION }}' }
+      - name: 의존성 설치
+        run: pip install -r requirements.txt -q
+      - name: 스캔 결과 다운로드
+        uses: actions/download-artifact@v4
+        with: { name: scan-results }
+      - name: ISMS-P 매핑
+        run: |
+          python -c "
+          import sys, json; sys.path.insert(0,'.')
+          findings = json.load(open('scan-results.json'))['findings']
+          from compliance.isms_mapper import map_findings_to_isms
+          r = map_findings_to_isms(findings)
+          print(f'ISMS-P 2023: {r[\"controls_impacted\"]}개 통제 영향')
+          print(f'총 발견: {r[\"total_findings\"]}건')
+          "
+
+  # ── 7. 벤치마크 (main 브랜치만) ─────────────────────────────────────────────
+  benchmark:
+    name: 성능 벤치마크
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '${{ env.PYTHON_VERSION }}' }
+      - name: 의존성 설치
+        run: pip install -r requirements.txt -q
+      - name: 성능 측정
+        run: python scripts/benchmark.py

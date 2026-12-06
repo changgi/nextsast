@@ -1,0 +1,166 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# NextSAST v5.0 — 보안 스캔 전용 워크플로우
+# 매주 월요일 및 PR 시 실행 — SARIF → GitHub Security 탭 연동
+# ══════════════════════════════════════════════════════════════════════════════
+name: Security Scan
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "**.py"
+      - "**.js"
+      - "Dockerfile*"
+      - "**.tf"
+      - "**.yaml"
+      - "**.yml"
+  pull_request:
+    branches: [ main ]
+  schedule:
+    # 매주 월요일 오전 3시 (KST 낮 12시)
+    - cron: "0 18 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write  # GitHub Security 탭 업로드 권한
+
+env:
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  nextsast-scan:
+    name: NextSAST 보안 스캔
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 소스 체크아웃
+        uses: actions/checkout@v4
+
+      - name: Python 설정
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+
+      - name: NextSAST 의존성 설치
+        run: |
+          pip install requests python-dateutil jinja2 || true
+
+      - name: SAST 스캔 (SARIF 출력)
+        id: sast
+        run: |
+          python main.py \
+            --path . \
+            --severity MEDIUM \
+            --report sarif \
+            --output-dir ./nextsast-sarif \
+            --enable-agents \
+            --no-color \
+          ; EXIT=$?
+          echo "exit_code=$EXIT" >> $GITHUB_OUTPUT
+          # SARIF 파일 경로 기록
+          SARIF=$(find nextsast-sarif -name "*.sarif" | head -1)
+          echo "sarif_path=${SARIF}" >> $GITHUB_OUTPUT
+        continue-on-error: true
+
+      - name: IaC 스캔
+        id: iac
+        run: |
+          python main.py iac \
+            --path . \
+            --severity MEDIUM \
+            --json \
+            --output-dir ./nextsast-sarif \
+            --no-color \
+          ; echo "iac_exit=$?" >> $GITHUB_OUTPUT
+        continue-on-error: true
+
+      - name: AIBOM 생성 (Shadow AI 탐지)
+        run: |
+          python main.py aibom \
+            --path . \
+            --project ${{ github.repository }} \
+            --output-dir ./nextsast-sarif \
+            --no-color \
+          || true
+
+      - name: 신뢰성 분석
+        run: |
+          python main.py reliability \
+            --path . \
+            --json \
+            --output-dir ./nextsast-sarif \
+            --no-color \
+          || true
+
+      - name: SARIF → GitHub Security 탭 업로드
+        uses: github/codeql-action/upload-sarif@v3
+        if: steps.sast.outputs.sarif_path != ''
+        with:
+          sarif_file: ${{ steps.sast.outputs.sarif_path }}
+          category: nextsast-sast
+        continue-on-error: true
+
+      - name: 스캔 결과 아티팩트 저장
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: security-scan-${{ github.sha }}
+          path: nextsast-sarif/
+          retention-days: 90
+
+      - name: PR 코멘트 — 보안 요약
+        uses: actions/github-script@v7
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        with:
+          script: |
+            const fs = require('fs');
+            let summary = '## 🔒 NextSAST 보안 스캔 결과\n\n';
+
+            // JSON 결과 파일 읽기
+            const jsonFiles = fs.readdirSync('./nextsast-sarif')
+              .filter(f => f.endsWith('.json'));
+
+            if (jsonFiles.length === 0) {
+              summary += '스캔 결과 없음\n';
+            } else {
+              for (const file of jsonFiles.slice(0, 3)) {
+                try {
+                  const data = JSON.parse(
+                    fs.readFileSync(`./nextsast-sarif/${file}`, 'utf8')
+                  );
+                  const total = data.summary?.total || data.totalfindings || 0;
+                  const critical = data.summary?.by_severity?.CRITICAL ||
+                                   data.by_severity?.CRITICAL || 0;
+                  const high = data.summary?.by_severity?.HIGH ||
+                               data.by_severity?.HIGH || 0;
+                  summary += `**${file}**: 총 ${total}건 (CRITICAL: ${critical}, HIGH: ${high})\n`;
+                } catch(e) {
+                  summary += `**${file}**: 파싱 오류\n`;
+                }
+              }
+            }
+
+            const exitCode = '${{ steps.sast.outputs.exit_code }}';
+            if (exitCode === '2') {
+              summary += '\n> ⛔ **CRITICAL 취약점 발견 — 즉각 수정 필요**\n';
+            } else if (exitCode === '1') {
+              summary += '\n> ⚠️ **HIGH 취약점 발견 — 수정 권고**\n';
+            } else {
+              summary += '\n> ✅ **심각한 취약점 없음**\n';
+            }
+
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: summary
+            });
+
+      - name: CRITICAL 발견 시 빌드 실패
+        if: steps.sast.outputs.exit_code == '2'
+        run: |
+          echo "::error::CRITICAL 보안 취약점 발견 — 즉각 수정 필요"
+          exit 2

