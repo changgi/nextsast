@@ -1,5 +1,7 @@
 # NextSAST v7.1 — OmniSAST Quantum Defense
 
+> 🔗 **쇼케이스 사이트**: https://nextsast.archives.ai.kr/ · 저장소는 **public** 입니다.
+
 **정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · API 212개 · AI 에이전트 21개 · 테스트 520 passed.
 원래 국가기록원 기록관리교육센터 실무용으로 개발된 뒤 v7.1까지 확장되었습니다.
 
@@ -11,7 +13,7 @@
 | 세션 URL | https://claude.ai/chat/c19110d4-0813-45b2-9071-4b38a760bd30 |
 | 산출물 | `NextSAST_v7.1_FINAL.zip` (289파일, 3.8MB) + 인스타 캐러셀 8장(`docs/carousel/`) |
 | 아카이브 정리 | 2026-12-06, 비밀키 전수 스캔 후 정리 |
-| 공개 범위 | **private** |
+| 공개 범위 | **public** |
 
 ## 규모 (원본 README 실측치)
 

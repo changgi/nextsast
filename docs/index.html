@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼</title>
+<meta name="description" content="Ultra 룰 154개·API 212개·AI 에이전트 21개·테스트 520 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta name="author" content="송창기">
+<meta property="og:type" content="website">
+<meta property="og:title" content="NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼">
+<meta property="og:description" content="Ultra 룰 154개·API 212개·AI 에이전트 21개·테스트 520 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta property="og:locale" content="ko_KR">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#08090c">
+<link rel="icon" href="data:image/svg+xml,data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23ff5a5f%27/%3E%3Ctext x=%2732%27 y=%2743%27 font-family=%27monospace%27 font-size=%2730%27 font-weight=%27bold%27 text-anchor=%27middle%27 fill=%27%230a0b0f%27%3ES%3C/text%3E%3C/svg%3E">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+:root{
+  --bg:#08090c; --bg2:#0d0f14; --fg:#eef1f6; --muted:#9aa3b2; --line:rgba(255,255,255,.09);
+  --card:rgba(255,255,255,.035); --card2:rgba(255,255,255,.06);
+  --accent:#8b7bff; --accent2:#55d6c2;
+  --mono:ui-monospace,"SFMono-Regular",Menlo,"JetBrains Mono","Cascadia Mono",monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Noto Sans KR","Malgun Gothic",sans-serif;
+  --r:20px;
+}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.65;
+  -webkit-font-smoothing:antialiased;word-break:keep-all;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0;z-index:-2;pointer-events:none;
+  background:
+    radial-gradient(60vw 55vh at 12% -8%, color-mix(in srgb, var(--accent) 26%, transparent), transparent 62%),
+    radial-gradient(50vw 50vh at 88% 4%, color-mix(in srgb, var(--accent2) 16%, transparent), transparent 60%),
+    radial-gradient(70vw 60vh at 50% 108%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 65%),
+    linear-gradient(180deg,#08090c 0%,#0a0c11 60%,#08090c 100%)}
+body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.35;
+  background-image:linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px),
+                   linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px);
+  background-size:64px 64px;mask-image:radial-gradient(circle at 50% 0%,#000 30%,transparent 78%)}
+a{color:inherit;text-decoration:none}
+.wrap{max-width:1120px;margin:0 auto;padding:0 28px}
+/* ---------- top bar ---------- */
+.top{position:sticky;top:0;z-index:50;backdrop-filter:blur(14px) saturate(140%);
+  background:rgba(8,9,12,.62);border-bottom:1px solid var(--line)}
+.top .in{display:flex;align-items:center;justify-content:space-between;height:62px;gap:18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.02em;font-size:14.5px}
+.brand .mk{width:26px;height:26px;border-radius:8px;display:grid;place-items:center;font-family:var(--mono);
+  font-size:12px;font-weight:700;color:#0b0c10;background:linear-gradient(135deg,var(--accent),var(--accent2))}
+.brand small{color:var(--muted);font-weight:500;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+.nav{display:flex;align-items:center;gap:4px;font-size:13.5px}
+.nav a{padding:8px 12px;border-radius:10px;color:var(--muted);transition:.18s}
+.nav a:hover{color:var(--fg);background:var(--card2)}
+.nav a.gh{color:var(--fg);border:1px solid var(--line);background:var(--card);font-weight:600}
+.nav a.gh:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+@media(max-width:760px){.nav a:not(.gh){display:none}}
+/* ---------- hero ---------- */
+.hero{padding:92px 0 40px;position:relative}
+.eyebrow{display:inline-flex;align-items:center;gap:9px;font-family:var(--mono);font-size:11.5px;
+  letter-spacing:.14em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line);background:var(--card);border-radius:999px;padding:7px 14px}
+.eyebrow i{width:6px;height:6px;border-radius:50%;background:var(--accent2);box-shadow:0 0 12px var(--accent2)}
+h1{font-size:clamp(38px,6.4vw,74px);line-height:1.03;letter-spacing:-.045em;margin:26px 0 0;font-weight:800}
+h1 .grad{background:linear-gradient(100deg,var(--accent) 5%,var(--accent2) 92%);
+  -webkit-background-clip:text;background-clip:text;color:transparent}
+h1 em{font-style:normal;color:var(--muted);font-weight:700}
+.lede{font-size:clamp(15.5px,1.65vw,19px);color:#c3cad6;max-width:62ch;margin:22px 0 0;line-height:1.72}
+.actions{display:flex;flex-wrap:wrap;gap:12px;margin:34px 0 0}
+.btn{display:inline-flex;align-items:center;gap:9px;padding:13px 22px;border-radius:12px;font-weight:650;font-size:14.5px;
+  border:1px solid var(--line);background:var(--card);transition:.2s;letter-spacing:-.01em}
+.btn:hover{transform:translateY(-1px);background:var(--card2);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.btn.primary{background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent2) 65%,var(--accent)));
+  color:#0a0b0f;border:none;box-shadow:0 12px 34px -14px var(--accent)}
+.btn .ar{font-family:var(--mono);font-size:12px;opacity:.75}
+/* ---------- stats ---------- */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;margin:58px 0 0;
+  border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--line)}
+.stat{background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));padding:22px 22px 20px}
+.stat b{display:block;font-family:var(--mono);font-size:clamp(22px,2.4vw,30px);letter-spacing:-.03em;
+  font-weight:700;background:linear-gradient(160deg,#fff,#b9c3d4);-webkit-background-clip:text;background-clip:text;color:transparent}
+.stat span{display:block;margin-top:6px;font-size:12.5px;color:var(--muted);letter-spacing:.02em}
+/* ---------- sections ---------- */
+section{padding:82px 0 0}
+.shead{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:34px}
+.snum{font-family:var(--mono);font-size:12px;color:var(--accent2);letter-spacing:.18em}
+h2{font-size:clamp(24px,2.9vw,34px);letter-spacing:-.035em;margin:0;font-weight:750;line-height:1.2}
+.shead p{margin:0;color:var(--muted);font-size:14.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(268px,1fr));gap:16px}
+.card{border:1px solid var(--line);border-radius:var(--r);padding:26px 24px;background:var(--card);
+  transition:.22s;position:relative;overflow:hidden}
+.card::after{content:"";position:absolute;inset:0;border-radius:var(--r);pointer-events:none;
+  background:radial-gradient(120% 90% at 100% 0%,color-mix(in srgb,var(--accent) 14%,transparent),transparent 55%);opacity:0;transition:.25s}
+.card:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--accent) 38%,var(--line));background:var(--card2)}
+.card:hover::after{opacity:1}
+.card .ic{font-size:19px;width:40px;height:40px;border-radius:11px;display:grid;place-items:center;
+  background:rgba(255,255,255,.05);border:1px solid var(--line);margin-bottom:16px}
+.card h3{margin:0 0 8px;font-size:16.5px;letter-spacing:-.02em;font-weight:700}
+.card p{margin:0;color:var(--muted);font-size:14px;line-height:1.68}
+.card .tag{display:inline-block;margin-top:14px;font-family:var(--mono);font-size:11px;color:var(--accent2);
+  border:1px solid color-mix(in srgb,var(--accent2) 30%,transparent);border-radius:7px;padding:3px 8px}
+/* ---------- split / code ---------- */
+.split{display:grid;grid-template-columns:1.05fr .95fr;gap:22px;align-items:start}
+@media(max-width:900px){.split{grid-template-columns:1fr}}
+.panel{border:1px solid var(--line);border-radius:var(--r);background:rgba(255,255,255,.028);overflow:hidden}
+.panel .ph{display:flex;align-items:center;gap:8px;padding:13px 18px;border-bottom:1px solid var(--line);
+  font-family:var(--mono);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+.panel .ph b{color:var(--fg);font-weight:600;letter-spacing:.04em}
+.dots{display:flex;gap:5px;margin-right:6px}
+.dots i{width:8px;height:8px;border-radius:50%;background:rgba(255,255,255,.14)}
+pre{margin:0;padding:20px 18px;overflow-x:auto;font-family:var(--mono);font-size:12.6px;line-height:1.75;color:#cfd7e3}
+pre .c{color:#6f7a8c}
+pre .k{color:var(--accent)}
+pre .s{color:var(--accent2)}
+table{width:100%;border-collapse:collapse;font-size:13.6px}
+th,td{text-align:left;padding:12px 18px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--mono);font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);font-weight:600}
+tbody tr:last-child td{border-bottom:none}
+td:first-child{font-family:var(--mono);font-size:12.5px;color:var(--accent2);white-space:nowrap}
+td b{font-weight:650}
+tbody tr:hover{background:rgba(255,255,255,.028)}
+/* ---------- gallery ---------- */
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(215px,1fr));gap:14px}
+.gal a{border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#0b0d12;transition:.2s;display:block}
+.gal a:hover{transform:translateY(-3px);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.gal img{display:block;width:100%;height:auto;aspect-ratio:1/1;object-fit:cover}
+/* ---------- note ---------- */
+.note{margin:76px 0 0;border:1px solid var(--line);border-radius:var(--r);padding:26px 28px;
+  background:linear-gradient(135deg,rgba(255,255,255,.04),rgba(255,255,255,.015));display:grid;
+  grid-template-columns:auto 1fr;gap:20px;align-items:start}
+.note .shield{font-size:20px;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+  background:color-mix(in srgb,var(--accent2) 14%,transparent);border:1px solid color-mix(in srgb,var(--accent2) 28%,transparent)}
+.note h3{margin:0 0 6px;font-size:15.5px;letter-spacing:-.02em}
+.note p{margin:0;color:var(--muted);font-size:13.8px;line-height:1.7}
+.note code{font-family:var(--mono);font-size:12.6px;color:var(--accent2)}
+/* ---------- footer ---------- */
+footer{margin:96px 0 0;border-top:1px solid var(--line);padding:38px 0 52px}
+.fin{display:flex;justify-content:space-between;gap:22px;flex-wrap:wrap;align-items:center;font-size:13px;color:var(--muted)}
+.fin a:hover{color:var(--fg)}
+.fin .nx{display:flex;gap:18px;font-family:var(--mono);font-size:12px}
+.fin .nx a{color:var(--muted)}
+.reveal{opacity:0;transform:translateY(14px);animation:up .7s cubic-bezier(.2,.7,.2,1) forwards}
+@keyframes up{to{opacity:1;transform:none}}
+.d1{animation-delay:.06s}.d2{animation-delay:.13s}.d3{animation-delay:.2s}.d4{animation-delay:.28s}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.reveal{opacity:1;transform:none}}
+
+:root{--accent:#ff5a5f;--accent2:#ffb35c}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap in">
+  <a class="brand" href="https://changgi.archives.ai.kr"><span class="mk">S</span>송창기 <small>Archive</small></a>
+  <nav class="nav">
+    <a href="#features">기능</a><a href="#stack">구조</a><a href="#start">실행</a>
+    <a class="gh" href="https://github.com/changgi/nextsast">GitHub ↗</a>
+  </nav>
+</div></header>
+<main class="wrap">
+  <section class="hero">
+    <span class="eyebrow reveal"><i></i>Claude 웹세션 아카이브 · 정보보안 · 2026-12-06</span>
+    <h1 class="reveal d1">취약점을 찾는 데서,<br><span class="grad">판단과 증적으로</span>.</h1>
+    <p class="lede reveal d2">NextSAST는 24개 언어를 스캔하는 정적 분석 엔진에 CVE 8개 소스, ISMS-P 99개 통제 매핑, 포렌식·DAST·SBOM 모듈을 붙인 플랫폼입니다. 룰 154개, API 212개, AI 에이전트 21개, 테스트 520 케이스가 통과 상태로 아카이브되어 있습니다.</p>
+    <div class="actions reveal d3"><a class="btn primary" href="https://github.com/changgi/nextsast">GitHub 저장소<span class="ar">↗</span></a><a class="btn " href="#stack">규격 보기<span class="ar">↗</span></a></div>
+    <div class="stats reveal d4"><div class="stat"><b>154</b><span>SAST 룰</span></div><div class="stat"><b>212</b><span>API</span></div><div class="stat"><b>520</b><span>테스트 통과</span></div><div class="stat"><b>24</b><span>언어</span></div></div>
+  </section>
+
+  <section id="features">
+    <div class="shead"><span class="snum">01 / FEATURES</span><h2>탐지에서 컴플라이언스까지</h2><p>엔진·에이전트·증적 형식이 한 저장소에</p></div>
+    <div class="grid">      <article class="card"><div class="ic">🔎</div><h3>24개 언어 스캔</h3><p>Ultra 룰 135 + 멀티언어 19. IaC·컨테이너·시크릿 룰셋 포함.</p><span class="tag">rules/ · iac_rules/</span></article>
+      <article class="card"><div class="ic">🌐</div><h3>OmniCVE Fusion</h3><p>NVD·CISA KEV·CIRCL·KISA KNVD·CVE.org·OSV·CVEDetails·Snyk 8개 소스 통합.</p><span class="tag">cve_pipeline/</span></article>
+      <article class="card"><div class="ic">🤖</div><h3>AI 에이전트 21개</h3><p>A1~A21. A19는 Claude API Guardian으로 코드·룰을 감시.</p><span class="tag">agents/</span></article>
+      <article class="card"><div class="ic">📋</div><h3>ISMS-P 매핑</h3><p>ISMS-P 2023 99개 통제, KISA 가이드 17개, PQC 권고 매핑.</p><span class="tag">compliance/</span></article>
+      <article class="card"><div class="ic">🧾</div><h3>증적 형식</h3><p>SARIF 2.1.0, CycloneDX SBOM·AI-BOM, VEX 1.6으로 결과를 표준 형식으로.</p><span class="tag">sbom/ · vex/</span></article>
+      <article class="card"><div class="ic">🕵️</div><h3>포렌식·DAST</h3><p>루트킷 탐지, 바이러스토탈 연동, 네트워크·DAST 모듈까지 부가 분석.</p><span class="tag">forensic/ · dast/</span></article></div>
+  </section>
+
+  <section id="stack">
+    <div class="shead"><span class="snum">02 / STRUCTURE</span><h2>구조와 규모</h2></div>
+    <div class="split">
+      <div class="panel">
+        <div class="ph"><span class="dots"><i></i><i></i><i></i></span><b>nextsast/</b></div>
+        <pre>nextsast/
+├── main.py              # CLI (serve / scan)
+├── api/api_server.py    # FastAPI + WS · 212 엔드포인트
+├── scanner/ rules/      # SAST 엔진·룰셋 154
+├── agents/ agent_ext/   # AI 에이전트 21개
+├── cve_pipeline/        # CVE 8소스 융합
+├── compliance/ kisa/    # ISMS-P · KISA
+├── sbom/ aibom/ vex/    # SBOM · AI-BOM · VEX
+├── forensic/ dast/ network/
+├── tests/               # pytest 520
+└── samples/             # 취약 코드 샘플 (가짜 키)</pre>
+      </div>
+      <div class="panel">
+        <div class="ph"><span class="dots"><i></i><i></i><i></i></span><b>실측 규모</b></div>
+        <table><thead><tr><th>항목</th><th>수치</th></tr></thead><tbody><tr><td>파일</td><td>289개</td></tr><tr><td>SAST 룰</td><td>154 (Ultra 135 + 멀티언어 19)</td></tr><tr><td>API</td><td>212 (FastAPI + WebSocket)</td></tr><tr><td>AI 에이전트</td><td>21개 (A1~A21)</td></tr><tr><td>테스트</td><td>520 passed / 0 failed</td></tr><tr><td>CVE 소스</td><td>8개 통합</td></tr><tr><td>컴플라이언스</td><td>ISMS-P 99 · KISA 17</td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+  <section id="start">
+    <div class="shead"><span class="snum">03 / GET STARTED</span><h2>설치와 첫 스캔</h2><p>Linux·macOS·Windows·Docker</p></div>
+    <div class="split">
+      <div class="panel">
+        <div class="ph"><span class="dots"><i></i><i></i><i></i></span><b>terminal</b></div>
+        <pre><span class="k">$</span> bash install.sh          # Windows: install.bat
+<span class="k">$</span> python3 main.py serve     # http://localhost:8080/docs
+
+<span class="c"># CLI 스캔</span>
+<span class="k">$</span> python3 main.py scan --path ./target
+
+<span class="c"># Docker</span>
+<span class="k">$</span> docker compose up -d</pre>
+      </div>
+      <div class="panel">
+        <div class="ph"><span class="dots"><i></i><i></i><i></i></span><b>증적·표준</b></div>
+        <table><thead><tr><th>영역</th><th>형식·기준</th></tr></thead><tbody><tr><td>스캔 결과</td><td>SARIF 2.1.0</td></tr><tr><td>구성요소</td><td>CycloneDX SBOM · AI-BOM</td></tr><tr><td>취약점 상태</td><td>VEX 1.6</td></tr><tr><td>컴플라이언스</td><td>ISMS-P 2023 99개 통제</td></tr><tr><td>국가 가이드</td><td>KISA 17개 · PQC 권고</td></tr><tr><td>CI</td><td>GitHub Actions 자체 스캔</td></tr></tbody></table>
+      </div>
+    </div>
+  </section>
+
+
+  <section id="gallery">
+    <div class="shead"><span class="snum">04 / GALLERY</span><h2>인스타그램 캐러셀 8장</h2><p>NextSAST v7.1 소개 카드 (1080×1080)</p></div>
+    <div class="gal"><a href="carousel/nextsast-carousel-1-of-8.png" target="_blank" rel="noopener"><img src="carousel/nextsast-carousel-1-of-8.png" alt="NextSAST v7.1 카드 1" loading="lazy"></a><a href="carousel/nextsast-carousel-2-of-8.png" target="_blank" rel="noopener"><img src="carousel/nextsast-carousel-2-of-8.png" alt="NextSAST v7.1 카드 2" loading="lazy"></a><a href="carousel/nextsast-carousel-3-of-8.png" target="_blank" rel="noopener"><img src="carousel/nextsast-carousel-3-of-8.png" alt="NextSAST v7.1 카드 3" loading="lazy"></a><a href="carousel/nextsast-carousel-4-of-8.png" target="_blank" rel="noopener"><img src="carousel/nextsast-carousel-4-of-8.png" alt="NextSAST v7.1 카드 4" loading="lazy"></a><a href="carousel/nextsast-carousel-5-of-8.png" target="_blank" rel="noopener"><img src="carousel/nextsast-carousel-5-of-8.png" alt="NextSAST v7.1 카드 5" loading="lazy"></a><a href="carousel/nextsast-carousel-6-of-8.png" target="_blank" rel="noopener"><img src="carousel/nextsast-carousel-6-of-8.png" alt="NextSAST v7.1 카드 6" loading="lazy"></a><a href="carousel/nextsast-carousel-7-of-8.png" target="_blank" rel="noopener"><img src="carousel/nextsast-carousel-7-of-8.png" alt="NextSAST v7.1 카드 7" loading="lazy"></a><a href="carousel/nextsast-carousel-8-of-8.png" target="_blank" rel="noopener"><img src="carousel/nextsast-carousel-8-of-8.png" alt="NextSAST v7.1 카드 8" loading="lazy"></a></div>
+  </section>
+
+
+  <div class="note">
+    <div class="shield">🔒</div>
+    <div>
+      <h3>공개 전 점검</h3>
+      <p><code>samples/</code>·<code>tests/</code>의 키는 <b>스캐너 자체 검증용 더미 값</b>이며 실제 자격증명이 아닙니다(README에 명시). 실제 환경변수는 <code>.env.example</code>을 복사해 채웁니다. <b>public</b> 저장소입니다.</p>
+    </div>
+  </div>
+</main>
+<footer><div class="wrap fin">
+  <div>© 2026 송창기 · 국가기록원 공업연구사 · 기록관리 × AI</div>
+  <div class="nx">
+    <a href="https://changgi.archives.ai.kr">포트폴리오</a>
+    <a href="https://github.com/changgi/nextsast">저장소</a>
+    <a href="https://github.com/changgi/nextsast/blob/main/README.md">README</a>
+    <a href="https://github.com/changgi">GitHub</a>
+  </div>
+</div></footer>
+</body>
+</html>
