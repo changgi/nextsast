@@ -44,7 +44,8 @@
 ├── tests/                 # pytest 520 케이스
 ├── samples/               # 취약 코드 샘플 (스캐너 자체 검증용, 가짜 키)
 ├── logs/                  # DEMO 실행 로그 2건
-└── .github/workflows/     # CI·보안 스캔·NextSAST 자체 스캔
+├── ci/github-workflows/   # CI·보안 스캔·NextSAST 자체 스캔 (아래 설명)
+└── .github/ISSUE_TEMPLATE/# 이슈 템플릿 3종
 ```
 
 ## 실행
@@ -66,6 +67,18 @@ python3 main.py scan --path ./target        # 옵션은 --help 참조
 ```
 
 환경변수는 `.env.example`을 복사해 채웁니다(VirusTotal·Slack·SMTP·GitHub·JIRA). CI는 `secrets.NVD_API_KEY`를 사용합니다.
+
+## CI 워크플로 활성화
+
+원본의 `.github/workflows/{ci,security-scan,nextsast}.yml`은 GitHub App의 `workflows` 권한 제한으로
+`ci/github-workflows/`에 원문 그대로 보관했습니다. CI를 켜려면:
+
+```bash
+mkdir -p .github/workflows && cp ci/github-workflows/*.yml .github/workflows/
+git add .github/workflows && git commit -m "ci: enable workflows" && git push
+```
+
+(`workflows` 권한이 있는 사용자 토큰/계정으로 푸시해야 합니다.)
 
 ## 보안·마스킹 노트
 
