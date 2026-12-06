@@ -9,7 +9,7 @@
 |---|---|
 | 원본 | Claude 웹세션 「소스코드 취약점 검사 도구 개발 기획」 (2026-03-22, 32메시지) |
 | 세션 URL | https://claude.ai/chat/c19110d4-0813-45b2-9071-4b38a760bd30 |
-| 산출물 | `NextSAST_v7.1_FINAL.zip` (289파일, 3.8MB) + 캐러셀 8장(별도 세션 산출) |
+| 산출물 | `NextSAST_v7.1_FINAL.zip` (289파일, 3.8MB) + 인스타 캐러셀 8장(`docs/carousel/`) |
 | 아카이브 정리 | 2026-12-06, 비밀키 전수 스캔 후 정리 |
 | 공개 범위 | **private** |
 
@@ -31,6 +31,7 @@
 .
 ├── README.md              # 이 문서 (아카이브 정보 + 원본 README)
 ├── docs/README_ORIGINAL.md# 원본 README 전문
+├── docs/carousel/         # 인스타그램 캐러셀 8장 (1080×1080)
 ├── CHANGELOG.md · SECURITY.md · VERSION(7.1.0) · Makefile · Dockerfile · docker-compose.yml
 ├── main.py                # CLI 진입점 (serve / scan)
 ├── api/api_server.py      # FastAPI + WebSocket 서버 (212 엔드포인트)
