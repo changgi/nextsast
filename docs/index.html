@@ -4,18 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼</title>
-<meta name="description" content="Ultra 룰 154개·API 213개·AI 에이전트 21개·테스트 1031 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta name="description" content="Ultra 룰 154개·API 213개·AI 에이전트 21개·테스트 1,031 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
 <meta name="author" content="송창기">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼">
-<meta property="og:description" content="Ultra 룰 154개·API 213개·AI 에이전트 21개·테스트 1031 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta property="og:description" content="Ultra 룰 154개·API 213개·AI 에이전트 21개·테스트 1,031 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
 <meta property="og:locale" content="ko_KR">
+<meta property="og:url" content="https://nextsast.archives.ai.kr/">
+<meta property="og:site_name" content="송창기 · ARCHIVE">
+<meta property="og:image" content="https://nextsast.archives.ai.kr/og.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼">
 <meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼">
+<meta name="twitter:description" content="Ultra 룰 154개·API 213개·AI 에이전트 21개·테스트 1,031 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta name="twitter:image" content="https://nextsast.archives.ai.kr/og.png">
 <meta name="theme-color" content="#08090c">
-<link rel="icon" href="data:image/svg+xml,data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23ff5a5f%27/%3E%3Ctext x=%2732%27 y=%2743%27 font-family=%27monospace%27 font-size=%2730%27 font-weight=%27bold%27 text-anchor=%27middle%27 fill=%27%230a0b0f%27%3ES%3C/text%3E%3C/svg%3E">
+<link rel="canonical" href="https://nextsast.archives.ai.kr/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2716%27 fill=%27%23ff5a5f%27/%3E%3Ctext x=%2732%27 y=%2743%27 font-family=%27monospace%27 font-size=%2730%27 font-weight=%27bold%27 text-anchor=%27middle%27 fill=%27%230a0b0f%27%3ES%3C/text%3E%3C/svg%3E">
 <style>
-html,body{touch-action:manipulation}
-
 
 *,*::before,*::after{box-sizing:border-box}
 :root{
@@ -28,6 +37,7 @@ html,body{touch-action:manipulation}
   --r:20px; --r-sm:12px; --shadow:0 26px 70px -34px rgba(0,0,0,.95);
 }
 html{scroll-behavior:smooth;color-scheme:dark}
+html,body{touch-action:manipulation}
 body{margin:0;min-height:100%;background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:16px;
   line-height:1.72;letter-spacing:-.006em;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
   word-break:keep-all;overflow-wrap:break-word;overflow-x:hidden}
@@ -223,9 +233,9 @@ footer{margin:96px 0 0;border-top:1px solid var(--line);
   <section class="hero">
     <span class="eyebrow reveal"><i></i>Claude 웹세션 아카이브 · 정보보안 · 2026-12-06</span>
     <h1 class="reveal d1">취약점을 찾는 데서,<br><span class="grad">판단과 증적으로</span>.</h1>
-    <p class="lede reveal d2">NextSAST는 24개 언어를 스캔하는 정적 분석 엔진에 CVE 8개 소스, ISMS-P 99개 통제 매핑, 포렌식·DAST·SBOM 모듈을 붙인 플랫폼입니다. 룰 154개, API 213개, AI 에이전트 21개, 테스트 1031 케이스가 통과 상태로 아카이브되어 있습니다.</p>
+    <p class="lede reveal d2">NextSAST는 24개 언어를 스캔하는 정적 분석 엔진에 CVE 8개 소스, ISMS-P 99개 통제 매핑, 포렌식·DAST·SBOM 모듈을 붙인 플랫폼입니다. 룰 154개, API 213개, AI 에이전트 21개, 테스트 1,031 케이스가 통과 상태로 아카이브되어 있습니다.</p>
     <div class="actions reveal d3"><a class="btn primary" href="https://github.com/changgi/nextsast">GitHub 저장소<span class="ar">↗</span></a><a class="btn " href="#stack">규격 보기<span class="ar">↗</span></a></div>
-    <div class="stats reveal d4"><div class="stat"><b>154</b><span>SAST 룰</span></div><div class="stat"><b>213</b><span>API</span></div><div class="stat"><b>1031</b><span>테스트 통과</span></div><div class="stat"><b>24</b><span>언어</span></div></div>
+    <div class="stats reveal d4"><div class="stat"><b>154</b><span>SAST 룰</span></div><div class="stat"><b>213</b><span>API</span></div><div class="stat"><b>1,031</b><span>테스트 통과</span></div><div class="stat"><b>24</b><span>언어</span></div></div>
   </section>
 
   <section id="features">
@@ -252,12 +262,12 @@ footer{margin:96px 0 0;border-top:1px solid var(--line);
 ├── compliance/ kisa/    # ISMS-P · KISA
 ├── sbom/ aibom/ vex/    # SBOM · AI-BOM · VEX
 ├── forensic/ dast/ network/
-├── tests/               # pytest 1036
+├── tests/               # pytest 1,031
 └── samples/             # 취약 코드 샘플 (가짜 키)</pre>
       </div>
       <div class="panel">
         <div class="ph"><span class="dots"><i></i><i></i><i></i></span><b>실측 규모</b></div>
-        <table><thead><tr><th>항목</th><th>수치</th></tr></thead><tbody><tr><td>파일</td><td>289개</td></tr><tr><td>SAST 룰</td><td>154 (Ultra 135 + 멀티언어 19)</td></tr><tr><td>API</td><td>212 (FastAPI + WebSocket)</td></tr><tr><td>AI 에이전트</td><td>21개 (A1~A21)</td></tr><tr><td>테스트</td><td>1031 passed / 0 failed / 5 skipped</td></tr><tr><td>CVE 소스</td><td>8개 통합</td></tr><tr><td>컴플라이언스</td><td>ISMS-P 99 · KISA 17</td></tr></tbody></table>
+        <table><thead><tr><th>항목</th><th>수치</th></tr></thead><tbody><tr><td>파일</td><td>289개</td></tr><tr><td>SAST 룰</td><td>154 (Ultra 135 + 멀티언어 19)</td></tr><tr><td>API</td><td>213 (FastAPI + WebSocket)</td></tr><tr><td>AI 에이전트</td><td>21개 (A1~A21)</td></tr><tr><td>테스트</td><td>1,031 passed / 0 failed</td></tr><tr><td>CVE 소스</td><td>8개 통합</td></tr><tr><td>컴플라이언스</td><td>ISMS-P 99 · KISA 17</td></tr></tbody></table>
       </div>
     </div>
   </section>
@@ -304,7 +314,7 @@ footer{margin:96px 0 0;border-top:1px solid var(--line);
     <div class="fcol">
       <a class="fb" href="https://changgi.archives.ai.kr"><span class="mk">S</span><span>NextSAST v7.1<small>송창기 · Archive</small></span></a>
       <p class="fdesc">정적 애플리케이션 보안 테스팅(SAST) 플랫폼</p>
-      <div class="fmeta">© 2026 송창기 · 공개 아카이브 저장소<br>버전 v1.0.0 · 최종 갱신 2026-12-06</div>
+      <div class="fmeta">© 2026 송창기 · 공개 아카이브 저장소<br>쇼케이스 v1.0.0 · 최종 갱신 2026-12-08</div>
     </div>
     <div class="fcol">
       <h4>저장소 · 문서</h4>
