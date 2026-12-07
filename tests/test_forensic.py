@@ -804,7 +804,7 @@ class TestAgent16:
     def test_run_empty(self):
         from agent_ext.agent16_threat_intel import Agent16ThreatIntel
         a = Agent16ThreatIntel()
-        result = a.run(findings=[], options={})
+        result = a.run(findings=[], options={"offline": True})
         assert "agent" in result
         assert result["agent"] == "agent-16"
         assert "intel_summary" in result

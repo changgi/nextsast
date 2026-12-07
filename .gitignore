@@ -73,3 +73,6 @@ secrets/
 *.pfx
 config.local.*
 config.secret.*
+
+# ── 실행 산출물 (포렌식·자산 DB) ─────────────────────────────────────────────
+forensic_data/

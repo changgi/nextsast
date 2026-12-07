@@ -325,7 +325,7 @@ class TestE2EAgents:
     def test_agent16_run(self, forensic_env):
         from agent_ext.agent16_threat_intel import Agent16ThreatIntel
         a = Agent16ThreatIntel()
-        result = a.run(findings=[], options={})
+        result = a.run(findings=[], options={"offline": True})
         assert result["agent"] == "agent-16"
         assert "intel_summary" in result
         assert "cve_matches" in result

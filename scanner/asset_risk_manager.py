@@ -117,7 +117,7 @@ class AssetRiskManager:
         return asset_id
 
     def map_findings_to_assets(self, findings: List[Dict],
-                                 asset_id: str) -> None:
+                                 asset_id: str = "ASSET-DEFAULT") -> None:
         """발견 목록 → 자산 매핑"""
         conn = self._conn()
         now  = datetime.now(timezone.utc).isoformat()

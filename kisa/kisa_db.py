@@ -64,6 +64,40 @@ CREATE TABLE IF NOT EXISTS cyber_alert (
 """
 
 
+class KISADatabase:
+    """KISA 보호나라 DB — 파일 경로 기반 래퍼.
+
+    이 모듈의 함수(get_notices · get_kisa_stats · get_current_alert)를
+    sqlite3.Connection 위에서 묶어 API 서버(api/api_server.py)와
+    CLI(main.py)가 함께 쓰는 클래스 인터페이스를 제공한다.
+    """
+
+    def __init__(self, db_path: str = "./data/kisa.db"):
+        self.db_path = str(db_path)
+        self.conn = sqlite3.connect(self.db_path)
+        self.conn.row_factory = sqlite3.Row
+        extend_db(self.conn)
+
+    def get_current_alert_level(self) -> str:
+        """현재 사이버위기 경보단계 문자열(정상/관심/주의/경계/심각)"""
+        return get_current_alert(self.conn).get("level", "정상")
+
+    def get_stats(self) -> Dict:
+        return get_kisa_stats(self.conn)
+
+    def get_recent_notices(self, limit: int = 20, urgency: str = None) -> List[Dict]:
+        return get_notices(self.conn, urgency=urgency, limit=limit)
+
+    def close(self):
+        self.conn.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+
+
 def extend_db(conn: sqlite3.Connection):
     """기존 CVEDatabase 커넥션에 KISA 테이블 추가"""
     conn.executescript(KISA_DDL + ALERT_DDL)

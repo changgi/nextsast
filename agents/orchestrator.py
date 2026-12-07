@@ -52,12 +52,13 @@ EXIT_CODES = {
 }
 
 def _load_agent(agent_id: int) -> Optional[Any]:
+    # (모듈, 클래스명) — 클래스명이 None 이면 모듈 자체를 반환한다(모듈 함수 run).
     loaders = {
-        9:  ("agents.agent9_cve",              "Agent9CVE"),
-        10: ("agent_ext.agent10_dast",          "Agent10DASTOrchestrator"),
-        11: ("agent_ext.agent11_sast_fusion",   "Agent11MultiSASTFusion"),
-        12: ("agent_ext.agent12_network_guard", "Agent12NetworkGuard"),
-        13: ("agent_ext.agent13_container_guard","Agent13ContainerGuard"),
+        9:  ("agents.agent9_cve",               None),                      # 모듈 함수 run()
+        10: ("agent_ext.agent10_dast",          "DASTOrchestrator"),
+        11: ("agent_ext.agent11_sast_fusion",   "SASTFusionEngine"),
+        12: ("agent_ext.agent12_network_guard", "NetworkSecurityGuard"),
+        13: ("agent_ext.agent13_container_guard","ContainerSecurityGuard"),
         14: ("agent_ext.agent14_forensic_guard","Agent14ForensicGuard"),
         15: ("agent_ext.agent15_cache_analyzer","Agent15CacheAnalyzer"),
         16: ("agent_ext.agent16_threat_intel",  "Agent16ThreatIntel"),
@@ -71,7 +72,8 @@ def _load_agent(agent_id: int) -> Optional[Any]:
     try:
         import importlib
         mod = importlib.import_module(loaders[agent_id][0])
-        return getattr(mod, loaders[agent_id][1])()
+        cls_name = loaders[agent_id][1]
+        return mod if cls_name is None else getattr(mod, cls_name)()
     except Exception as e:
         logger.debug("[Orch] A%d 로드실패: %s", agent_id, e)
         return None
@@ -85,11 +87,13 @@ class AgentOrchestrator:
         self._rig:        Dict[str,Any]     = {}
 
     def run_all(self, findings:List[Dict], scan_path:str=".",
+                content_map:Dict[str,str]=None, options:Dict=None,
                 run_forensic:bool=True, run_sysmon:bool=True,
                 run_vt:bool=True, run_sigma:bool=True,
                 agent_ids:List[int]=None, parallel:bool=True) -> Dict:
         started = datetime.now(timezone.utc).isoformat()
         ctx = {"findings":findings,"scan_path":scan_path,
+               "content_map":content_map or {}, "options":options or {},
                "run_forensic":run_forensic,"scan_forensic":run_forensic,
                "check_vt":run_vt,"scan_processes":run_sysmon,
                "scan_network":run_sysmon,"scan_autoruns":run_sysmon,
@@ -112,6 +116,7 @@ class AgentOrchestrator:
             "agents_run":len(ares),"exit_code":code,
             "exit_reason":EXIT_CODES.get(code,""),
             "stats":self._stats(ares),"rig":self._rig,
+            "agent_findings":[f for r in ares for f in r.findings],
             "results":[{"agent_id":r.agent_id,"agent_name":r.agent_name,
                         "status":r.status,"findings":len(r.findings),
                         "elapsed_s":r.elapsed,"error":r.error} for r in ares],
@@ -141,18 +146,67 @@ class AgentOrchestrator:
         if agent is None:
             return self._builtin(agent_id, name, ctx, start)
         try:
-            data = agent.run(ctx)
+            data  = self._invoke(agent, agent_id, ctx)
+            fs, meta = self._normalize(data)
+            err = (meta or {}).get("error", "") if isinstance(meta, dict) else ""
             return AgentResult(
                 agent_id=f"agent-{agent_id}", agent_name=name,
-                findings=data.get("findings",[])[:100], metadata=data,
+                findings=fs[:100], metadata=meta if isinstance(meta, dict) else {},
                 elapsed=round(time.time()-start,3),
-                status="OK" if not data.get("error") else "WARN",
-                error=data.get("error","")[:100])
+                status="OK" if not err else "WARN",
+                error=str(err)[:100])
         except Exception as e:
             return AgentResult(agent_id=f"agent-{agent_id}",
                                agent_name=name, status="ERROR",
                                elapsed=round(time.time()-start,3),
                                error=str(e)[:100])
+
+    @staticmethod
+    def _normalize(data):
+        """에이전트 반환값 → (findings 리스트, metadata dict)"""
+        if data is None:
+            return [], {}
+        if isinstance(data, list):
+            return [f for f in data if isinstance(f, dict)], {}
+        if not isinstance(data, dict):
+            return [], {}
+        fs = data.get("agent_findings") or data.get("findings") or []
+        if not fs and isinstance(data.get("by_tool"), dict):   # SAST Fusion
+            fs = [f for v in data["by_tool"].values() for f in v]
+        return [f for f in fs if isinstance(f, dict)], data
+
+    @staticmethod
+    def _invoke(agent, agent_id:int, ctx:dict):
+        """에이전트별 진입점(run/scan/run_all)에 맞춰 호출한다."""
+        import inspect
+        scan_path = ctx.get("scan_path") or "."
+        findings  = ctx.get("findings", [])
+        options   = ctx.get("options", {})
+        content   = ctx.get("content_map", {})
+
+        run = getattr(agent, "run", None)
+        if callable(run):
+            params = list(inspect.signature(run).parameters)
+            if "context" in params and "findings" not in params:
+                return run(ctx)
+            kwargs = {}
+            if "findings"    in params: kwargs["findings"]    = findings
+            if "scan_path"   in params: kwargs["scan_path"]   = scan_path
+            if "content_map" in params: kwargs["content_map"] = content
+            if "options"     in params: kwargs["options"]     = options
+            return run(**kwargs) if kwargs else run(ctx)
+
+        if callable(getattr(agent, "scan", None)):            # A11 SAST Fusion
+            return agent.scan(scan_path)
+        if callable(getattr(agent, "run_all", None)):
+            if agent_id == 12:                                 # A12 Network Guard
+                return agent.run_all(scan_path=scan_path)
+            if agent_id == 13:                                 # A13 Container Guard
+                return agent.run_all(path=scan_path)
+            return {}                                          # A10 DAST: 대상 URL 필요
+        if callable(getattr(agent, "map_findings_to_assets", None)):  # A21
+            return agent.map_findings_to_assets(findings)
+        return {}                                              # A20: enrich 전용
 
     def _builtin(self, aid, name, ctx, start):
         f = ctx.get("findings",[])
@@ -225,6 +279,25 @@ class AgentOrchestrator:
                 "total_findings":sum(len(r.findings) for r in results),
                 "avg_elapsed_s":round(
                     sum(r.elapsed for r in results)/len(results) if results else 0,3)}
+
+    @classmethod
+    def determine_exit_code(cls, findings: List[Dict], agent_report: Dict = None) -> int:
+        """최종 종료코드 — 에이전트 리포트가 있으면 그 코드를, 없으면 심각도로 계산.
+
+        CLI(main.py)가 e2e 스캔 마지막에 호출한다.
+        """
+        if isinstance(agent_report, dict) and agent_report.get("agents_run"):
+            try:
+                return int(agent_report.get("exit_code", 0) or 0)
+            except (TypeError, ValueError):
+                pass
+        sev: Dict[str, int] = {}
+        for f in findings or []:
+            s = (f.get("severity") or "LOW").upper()
+            sev[s] = sev.get(s, 0) + 1
+        if sev.get("CRITICAL"):        return 2
+        if sev.get("HIGH", 0) >= 3:    return 1
+        return 0
 
     def status(self) -> Dict:
         agent_status = []

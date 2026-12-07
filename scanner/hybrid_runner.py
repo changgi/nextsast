@@ -114,6 +114,17 @@ def _make_finding_id(filepath: str, line: int, rule_id: str) -> str:
     return "FID-" + hashlib.sha256(raw.encode()).hexdigest()[:12].upper()
 
 
+def build_content_map(fps: list) -> dict:
+    """파일 경로 목록 → {경로: 내용} 맵 (에이전트 6·8·9 입력용)."""
+    m = {}
+    for fp in fps:
+        try:
+            m[fp] = Path(fp).read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            m[fp] = ""
+    return m
+
+
 def _detect_lang(filepath: str) -> Optional[str]:
     p = Path(filepath)
     # 파일명 기반 IaC 탐지

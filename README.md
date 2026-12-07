@@ -2,7 +2,7 @@
 
 > 🔗 **쇼케이스 사이트**: https://nextsast.archives.ai.kr/ · 저장소는 **public** 입니다.
 
-**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · API 212개 · AI 에이전트 21개 · 테스트 520 passed.
+**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · API 213개 · AI 에이전트 21개 · 테스트 1031 passed.
 원래 국가기록원 기록관리교육센터 실무용으로 개발된 뒤 v7.1까지 확장되었습니다.
 
 ## 아카이브 정보
@@ -20,10 +20,10 @@
 | 항목 | 수치 |
 |---|---|
 | 파일 | 289개 (코드·룰·테스트·문서·샘플) |
-| 코드 최대 모듈 | `api/api_server.py` 206KB (FastAPI + WebSocket, 212 엔드포인트) |
+| 코드 최대 모듈 | `api/api_server.py` 206KB (FastAPI + WebSocket, 213 엔드포인트) |
 | SAST 룰 | Ultra 135 + 멀티언어 19 (24개 언어) |
 | AI 에이전트 | 21개 (A1~A21, A19 = Claude API Guardian) |
-| 테스트 | 520 passed / 0 failed |
+| 테스트 | 1031 passed / 0 failed / 5 skipped (2026-12-07 실측, 선택 도구 미설치분 skip) |
 | CVE 소스 | 8개 통합 (NVD·CISA KEV·CIRCL·KISA KNVD·CVE.org·OSV·CVEDetails·Snyk) |
 | 컴플라이언스 | ISMS-P 2023 99개 통제 · KISA 가이드 17개 · SARIF 2.1.0 · VEX CycloneDX 1.6 |
 
@@ -36,7 +36,7 @@
 ├── docs/carousel/         # 인스타그램 캐러셀 8장 (1080×1080)
 ├── CHANGELOG.md · SECURITY.md · VERSION(7.1.0) · Makefile · Dockerfile · docker-compose.yml
 ├── main.py                # CLI 진입점 (serve / scan)
-├── api/api_server.py      # FastAPI + WebSocket 서버 (212 엔드포인트)
+├── api/api_server.py      # FastAPI + WebSocket 서버 (213 엔드포인트)
 ├── scanner/ · rules/ · iac_rules/ · sast_external/   # SAST 엔진·룰셋
 ├── agents/ · agent_ext/   # AI 에이전트 21개 (DAST·컨테이너·포렌식·위협인텔·AI Guardian)
 ├── cve_pipeline/ · cve_sync/ · global_intel/ · threat_intel/  # OmniCVE Fusion Engine
@@ -44,9 +44,9 @@
 ├── forensic/ · network/ · dast/ · risk_engine/ · predictive/  # 부가 분석 모듈
 ├── sbom/ · aibom/ · vex/ · sca/       # SBOM·AI-BOM·VEX
 ├── dashboard/ · reports/ · tools/ · scripts/ · utils/
-├── tests/                 # pytest 520 케이스
+├── tests/                 # pytest 1036 케이스 (최종 1031 passed · 5 skipped)
 ├── samples/               # 취약 코드 샘플 (스캐너 자체 검증용, 가짜 키)
-├── logs/                  # DEMO 실행 로그 2건
+├── logs/                  # 실행 시 생성되는 DEMO 로그 (git 미추적)
 ├── ci/github-workflows/   # CI·보안 스캔·NextSAST 자체 스캔 (아래 설명)
 └── .github/ISSUE_TEMPLATE/# 이슈 템플릿 3종
 ```
@@ -65,8 +65,8 @@ run.bat
 # Docker
 docker compose up -d
 
-# CLI 스캔
-python3 main.py scan --path ./target        # 옵션은 --help 참조
+# CLI 스캔 (서브커맨드 없이 `python3 main.py --path ./target` 도 동일)
+python3 main.py scan --path ./target        # 옵션은 python3 main.py scan -h 참조
 ```
 
 환경변수는 `.env.example`을 복사해 채웁니다(VirusTotal·Slack·SMTP·GitHub·JIRA). CI는 `secrets.NVD_API_KEY`를 사용합니다.
@@ -95,8 +95,8 @@ git add .github/workflows && git commit -m "ci: enable workflows" && git push
 > **전 세계 최고 수준의 정적 애플리케이션 보안 테스팅 플랫폼**  
 > 국가기록원 기록관리교육센터 | 2026-03-15
 
-[![Tests](https://img.shields.io/badge/tests-520%20passed-brightgreen)](scripts/test_api_live.py)
-[![API](https://img.shields.io/badge/API-212%20endpoints-blue)](api/api_server.py)
+[![Tests](https://img.shields.io/badge/tests-1031%20passed-brightgreen)](tests/) 
+[![API](https://img.shields.io/badge/API-213%20endpoints-blue)](api/api_server.py)
 [![Rules](https://img.shields.io/badge/rules-154개-orange)](rules/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](requirements.txt)
 [![Platform](https://img.shields.io/badge/platform-Win%20%7C%20Mac%20%7C%20Linux-lightgrey)](utils/compat.py)
@@ -126,9 +126,9 @@ docker compose up -d
 |------|------|------|
 | Ultra SAST Rules | 135개 (핵심) + 19개 (멀티언어) | OWASP·CWE·KISA 기반 |
 | 지원 언어 | 24개 | Python·Java·Kotlin·Swift·Rust·TypeScript·R 등 |
-| API 엔드포인트 | 212개 | FastAPI + WebSocket |
+| API 엔드포인트 | 213개 | FastAPI + WebSocket |
 | AI 에이전트 | 21개 (A1~A21) | A19: Claude API Guardian |
-| 테스트 | 520 passed, 0 failed ✅ | pytest |
+| 테스트 | 1031 passed, 0 failed, 5 skipped ✅ | pytest |
 | CVE 소스 | 8개 통합 | NVD·CISA·CIRCL·KISA·CVE.org·OSV·CVEDetails·Snyk |
 | 역사 DB | CWE 9년·OWASP 9판본·ISMS-P 9개정 | 2003~2026 |
 | ISMS-P 2023 | 99개 통제 기준 | [isms.kisa.or.kr](https://isms.kisa.or.kr) |
@@ -222,8 +222,8 @@ GET  /docs
 ## 🏗️ 프로젝트 구조
 
 ```
-nextsast_v5/
-├── api/                    # FastAPI 서버 (212개 엔드포인트)
+nextsast/
+├── api/                    # FastAPI 서버 (213개 엔드포인트)
 ├── agents/                 # AI 에이전트 21개 (A1~A21)
 ├── agent_ext/              # A19 AI Guardian (Claude API)
 ├── cve_pipeline/           # OmniCVE Fusion Engine + 역사 DB

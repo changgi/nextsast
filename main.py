@@ -61,6 +61,8 @@ EXIT_LABELS = {
     5:(C.RED,    "🤖 Shadow AI 위반 — 미승인 AI 도구"),
     6:(C.RED,    "🛡️  플랫폼 보안 실패 — GraphQL/Agent Runner/No-Code"),
     7:(C.RED,    "💥 신뢰성 실패 — DORA 저하/카오스 테스트"),
+    8:(C.RED,    "🦠 루트킷·악성코드 — 즉시 격리"),
+    9:(C.RED,    "🎯 APT 공격 체인 — 즉시 대응"),
 }
 SEV_COLOR={"CRITICAL":C.RED+C.BOLD,"HIGH":C.ORANGE,"MEDIUM":C.YELLOW,"LOW":C.BLUE,"INFO":C.DIM}
 
@@ -187,6 +189,41 @@ def print_summary(stats:dict, elapsed:float):
         print(f"  에이전트별   : {dict(stats['by_agent'])}")
     print(f"{'─'*70}")
 
+def _add_scan_options(parser, suppress_defaults: bool = False):
+    """스캔 옵션을 루트 파서와 `scan` 서브커맨드가 공유한다.
+
+    suppress_defaults=True 이면 기본값을 지정하지 않아(SUPPRESS),
+    서브커맨드 앞에서 이미 파싱된 값을 덮어쓰지 않는다.
+    """
+    def add(*a, default=None, **kw):
+        if suppress_defaults:
+            parser.add_argument(*a, default=argparse.SUPPRESS, **kw)
+        else:
+            parser.add_argument(*a, default=default, **kw)
+
+    add("--path",
+        help="스캔 경로 (serve 등 서브커맨드에서는 생략 가능)")
+    add("--lang", nargs="+",
+        default=["python","java","javascript","c","cpp","iac","graphql","dart"])
+    add("--report", nargs="+", default=["html","sarif","json"],
+        choices=["html","sarif","json","all"])
+    add("--severity", default="LOW",
+        choices=["CRITICAL","HIGH","MEDIUM","LOW","INFO"])
+    add("--standard", nargs="+",
+        default=["kisa","owasp","cwe","owasp-ai"],
+        choices=["kisa","owasp","cwe","isms","owasp-ai","nist-ssdf"])
+    add("--enable-l2", action="store_true")
+    add("--enable-agents", action="store_true", default=True)
+    add("--enable-predictive", action="store_true", default=True)
+    add("--output-dir", default="./nextsast-results")
+    add("--zip", action="store_true")
+    add("--no-color", action="store_true")
+    add("--quiet", action="store_true")
+    add("--project", default="NextSAST v7.1 Scan")
+    add("--auditor", default="nextsast-v7.1")
+    add("--max-findings", type=int, default=1000)
+
+
 def build_parser()->argparse.ArgumentParser:
     p=argparse.ArgumentParser(
         prog="nextsast",
@@ -203,29 +240,27 @@ def build_parser()->argparse.ArgumentParser:
           4=공급망  5=ShadowAI  6=플랫폼보안  7=신뢰성실패
 """
     )
-    p.add_argument("--path",required=True,help="스캔 경로")
-    p.add_argument("--lang",nargs="+",
-        default=["python","java","javascript","c","cpp","iac","graphql","dart"])
-    p.add_argument("--report",nargs="+",default=["html","sarif","json"],
-        choices=["html","sarif","json","all"])
-    p.add_argument("--severity",default="LOW",
-        choices=["CRITICAL","HIGH","MEDIUM","LOW","INFO"])
-    p.add_argument("--standard",nargs="+",
-        default=["kisa","owasp","cwe","owasp-ai"],
-        choices=["kisa","owasp","cwe","isms","owasp-ai","nist-ssdf"])
-    p.add_argument("--enable-l2",action="store_true")
-    p.add_argument("--enable-agents",action="store_true",default=True)
-    p.add_argument("--enable-predictive",action="store_true",default=True)
-    p.add_argument("--output-dir",default="./nextsast-results")
-    p.add_argument("--zip",action="store_true")
-    p.add_argument("--no-color",action="store_true")
-    p.add_argument("--quiet",action="store_true")
-    p.add_argument("--project",default="NextSAST v7.1 Scan")
-    p.add_argument("--auditor",default="nextsast-v7.1")
-    p.add_argument("--max-findings",type=int,default=1000)
+    _add_scan_options(p)
 
     # v7.1 forensic 서브커맨드
     sub = p.add_subparsers(dest="subcmd")
+
+    # `python main.py scan --path ./src` — 기본 스캔 동작의 명시적 별칭
+    # 서브커맨드 뒤의 스캔 옵션도 받되, 앞에서 준 값을 덮어쓰지 않도록 SUPPRESS 기본값
+    scp = sub.add_parser("scan", help="SAST 코드 스캔 (기본 동작)")
+    _add_scan_options(scp, suppress_defaults=True)
+    scp.set_defaults(subcmd="scan")
+
+    # `python main.py serve` — REST API 서버 (cmd_api)
+    svp = sub.add_parser("serve", aliases=["api"], help="REST API 서버 시작")
+    svp.add_argument("--host", default="0.0.0.0")
+    svp.add_argument("--port", type=int, default=8080)
+    svp.add_argument("--db", default="", help="CVE DB 경로")
+    svp.add_argument("--output-dir", default="./nextsast-api-results")
+    svp.add_argument("--workers", type=int, default=1)
+    svp.add_argument("--debug", action="store_true")
+    svp.set_defaults(func=cmd_api)
+
     hp = sub.add_parser("help", help="전체 CLI 도움말")
     hp.set_defaults(func=show_help)
 
@@ -268,6 +303,17 @@ def main()->int:
     args=build_parser().parse_args()
     if args.no_color:
         for a in [x for x in dir(C) if not x.startswith("_")]: setattr(C,a,"")
+
+    # 서브커맨드 디스패치 (serve·help·sysmon·vt·intl·updater·forensic)
+    if args.subcmd and args.subcmd != "scan":
+        fn = getattr(args, "func", None)
+        if fn is not None:
+            return fn(args)
+    if not args.path:
+        print(f"{C.RED}오류: --path 를 지정하거나 serve/help 서브커맨드를 사용하세요{C.RESET}")
+        print("  예: python3 main.py scan --path ./src   |   python3 main.py serve --port 8080")
+        return 2
+
     print(BANNER)
 
     out_dir=Path(args.output_dir); out_dir.mkdir(parents=True,exist_ok=True)

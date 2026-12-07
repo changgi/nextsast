@@ -58,6 +58,8 @@ class Agent16ThreatIntel:
         start   = time.time()
         options = options or {}
         findings = findings or []
+        # offline=True — 외부 피드 네트워크 수집 없이 로컬 DB/기본값만 사용 (테스트·CI용)
+        offline = bool(options.get("offline"))
 
         print(f"  [{self.AGENT_ID}] {self.AGENT_NAME} 시작...")
 
@@ -75,11 +77,13 @@ class Agent16ThreatIntel:
 
         try:
             # 1. 글로벌 취약점 피드 수집 (증분)
-            intel_result = self._collect_intel(options)
+            intel_result = {} if offline else self._collect_intel(options)
+            intel_result["offline"] = offline
             result["intel_summary"] = intel_result
 
             # 2. KISA 경보단계 확인
-            kisa_alert = self._get_kisa_alert()
+            kisa_alert = ({"level": "정상", "boost": 1.0}
+                          if offline else self._get_kisa_alert())
             result["intel_summary"]["kisa_alert"] = kisa_alert
 
             # 3. 코드 스캔 결과의 CVE와 KEV 교차 검증
@@ -91,7 +95,7 @@ class Agent16ThreatIntel:
                     self._cve_to_findings(cve_matches))
 
             # 4. 정부기관 최신 보안 공지 수집
-            kr_gov_result = self._collect_kr_gov(options)
+            kr_gov_result = {} if offline else self._collect_kr_gov(options)
             result["kr_gov_alerts"] = kr_gov_result.get("recent_decisions", [])
 
             # 5. 위험도 재계산 (KR Risk Score 적용)

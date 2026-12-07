@@ -5,8 +5,8 @@ build-backend = "setuptools.backends.legacy:build"
 # ── 패키지 메타데이터 ──────────────────────────────────────────────────────────
 [project]
 name        = "nextsast"
-version     = "5.0.0"
-description = "NextSAST v5.0 — Full-Spectrum Agentic DevSecOps Platform"
+version     = "7.1.0"
+description = "NextSAST v7.1 — Full-Spectrum Agentic DevSecOps Platform"
 readme      = "README.md"
 license     = { text = "MIT" }
 requires-python = ">=3.10"
