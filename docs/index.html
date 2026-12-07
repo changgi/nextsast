@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼</title>
-<meta name="description" content="Ultra 룰 154개·API 212개·AI 에이전트 21개·테스트 520 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta name="description" content="Ultra 룰 154개·API 213개·AI 에이전트 21개·테스트 1031 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
 <meta name="author" content="송창기">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼">
-<meta property="og:description" content="Ultra 룰 154개·API 212개·AI 에이전트 21개·테스트 520 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta property="og:description" content="Ultra 룰 154개·API 213개·AI 에이전트 21개·테스트 1031 passed. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
 <meta property="og:locale" content="ko_KR">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#08090c">
@@ -223,9 +223,9 @@ footer{margin:96px 0 0;border-top:1px solid var(--line);
   <section class="hero">
     <span class="eyebrow reveal"><i></i>Claude 웹세션 아카이브 · 정보보안 · 2026-12-06</span>
     <h1 class="reveal d1">취약점을 찾는 데서,<br><span class="grad">판단과 증적으로</span>.</h1>
-    <p class="lede reveal d2">NextSAST는 24개 언어를 스캔하는 정적 분석 엔진에 CVE 8개 소스, ISMS-P 99개 통제 매핑, 포렌식·DAST·SBOM 모듈을 붙인 플랫폼입니다. 룰 154개, API 212개, AI 에이전트 21개, 테스트 520 케이스가 통과 상태로 아카이브되어 있습니다.</p>
+    <p class="lede reveal d2">NextSAST는 24개 언어를 스캔하는 정적 분석 엔진에 CVE 8개 소스, ISMS-P 99개 통제 매핑, 포렌식·DAST·SBOM 모듈을 붙인 플랫폼입니다. 룰 154개, API 213개, AI 에이전트 21개, 테스트 1031 케이스가 통과 상태로 아카이브되어 있습니다.</p>
     <div class="actions reveal d3"><a class="btn primary" href="https://github.com/changgi/nextsast">GitHub 저장소<span class="ar">↗</span></a><a class="btn " href="#stack">규격 보기<span class="ar">↗</span></a></div>
-    <div class="stats reveal d4"><div class="stat"><b>154</b><span>SAST 룰</span></div><div class="stat"><b>212</b><span>API</span></div><div class="stat"><b>520</b><span>테스트 통과</span></div><div class="stat"><b>24</b><span>언어</span></div></div>
+    <div class="stats reveal d4"><div class="stat"><b>154</b><span>SAST 룰</span></div><div class="stat"><b>213</b><span>API</span></div><div class="stat"><b>1031</b><span>테스트 통과</span></div><div class="stat"><b>24</b><span>언어</span></div></div>
   </section>
 
   <section id="features">
@@ -245,19 +245,19 @@ footer{margin:96px 0 0;border-top:1px solid var(--line);
         <div class="ph"><span class="dots"><i></i><i></i><i></i></span><b>nextsast/</b></div>
         <pre>nextsast/
 ├── main.py              # CLI (serve / scan)
-├── api/api_server.py    # FastAPI + WS · 212 엔드포인트
+├── api/api_server.py    # FastAPI + WS · 213 엔드포인트
 ├── scanner/ rules/      # SAST 엔진·룰셋 154
 ├── agents/ agent_ext/   # AI 에이전트 21개
 ├── cve_pipeline/        # CVE 8소스 융합
 ├── compliance/ kisa/    # ISMS-P · KISA
 ├── sbom/ aibom/ vex/    # SBOM · AI-BOM · VEX
 ├── forensic/ dast/ network/
-├── tests/               # pytest 520
+├── tests/               # pytest 1036
 └── samples/             # 취약 코드 샘플 (가짜 키)</pre>
       </div>
       <div class="panel">
         <div class="ph"><span class="dots"><i></i><i></i><i></i></span><b>실측 규모</b></div>
-        <table><thead><tr><th>항목</th><th>수치</th></tr></thead><tbody><tr><td>파일</td><td>289개</td></tr><tr><td>SAST 룰</td><td>154 (Ultra 135 + 멀티언어 19)</td></tr><tr><td>API</td><td>212 (FastAPI + WebSocket)</td></tr><tr><td>AI 에이전트</td><td>21개 (A1~A21)</td></tr><tr><td>테스트</td><td>520 passed / 0 failed</td></tr><tr><td>CVE 소스</td><td>8개 통합</td></tr><tr><td>컴플라이언스</td><td>ISMS-P 99 · KISA 17</td></tr></tbody></table>
+        <table><thead><tr><th>항목</th><th>수치</th></tr></thead><tbody><tr><td>파일</td><td>289개</td></tr><tr><td>SAST 룰</td><td>154 (Ultra 135 + 멀티언어 19)</td></tr><tr><td>API</td><td>212 (FastAPI + WebSocket)</td></tr><tr><td>AI 에이전트</td><td>21개 (A1~A21)</td></tr><tr><td>테스트</td><td>1031 passed / 0 failed / 5 skipped</td></tr><tr><td>CVE 소스</td><td>8개 통합</td></tr><tr><td>컴플라이언스</td><td>ISMS-P 99 · KISA 17</td></tr></tbody></table>
       </div>
     </div>
   </section>
