@@ -2,7 +2,7 @@
 
 > 🔗 **쇼케이스 사이트**: https://nextsast.archives.ai.kr/ · 저장소는 **public** 입니다.
 
-**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · API 213개 · AI 에이전트 21개 · 테스트 1031 passed.
+**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · HTTP API 213개 · WebSocket 2개 · AI 에이전트 21개 · 테스트 1,034 통과(2 스킵).
 원래 국가기록원 기록관리교육센터 실무용으로 개발된 뒤 v7.1까지 확장되었습니다.
 
 ## 아카이브 정보
@@ -11,7 +11,7 @@
 |---|---|
 | 원본 | Claude 웹세션 「소스코드 취약점 검사 도구 개발 기획」 (2026-03-22, 32메시지) |
 | 세션 URL | https://claude.ai/chat/c19110d4-0813-45b2-9071-4b38a760bd30 |
-| 산출물 | `NextSAST_v7.1_FINAL.zip` (289파일, 3.8MB) + 인스타 캐러셀 8장(`docs/carousel/`) |
+| 산출물 | `NextSAST_v7.1_FINAL.zip` (289파일, 3.8MB) · 현재 저장소 294파일 + 인스타 캐러셀 8장(`docs/carousel/`) |
 | 아카이브 정리 | 2026-12-06, 비밀키 전수 스캔 후 정리 |
 | 공개 범위 | **public** |
 
@@ -19,11 +19,11 @@
 
 | 항목 | 수치 |
 |---|---|
-| 파일 | 289개 (코드·룰·테스트·문서·샘플) |
-| 코드 최대 모듈 | `api/api_server.py` 206KB (FastAPI + WebSocket, 213 엔드포인트) |
+| 파일 | 294개 (코드·룰·테스트·문서·샘플) |
+| 코드 최대 모듈 | `api/api_server.py` 206KB (FastAPI + WebSocket, HTTP 213 + WS 2) |
 | SAST 룰 | Ultra 135 + 멀티언어 19 (24개 언어) |
 | AI 에이전트 | 21개 (A1~A21, A19 = Claude API Guardian) |
-| 테스트 | 1031 passed / 0 failed / 5 skipped (2026-12-07 실측, 선택 도구 미설치분 skip) |
+| 테스트 | 1,034 passed / 0 failed / 2 skipped (2026-12-11 실측, 1,036 수집) |
 | CVE 소스 | 8개 통합 (NVD·CISA KEV·CIRCL·KISA KNVD·CVE.org·OSV·CVEDetails·Snyk) |
 | 컴플라이언스 | ISMS-P 2023 99개 통제 · KISA 가이드 17개 · SARIF 2.1.0 · VEX CycloneDX 1.6 |
 
