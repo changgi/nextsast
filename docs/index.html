@@ -7,11 +7,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼</title>
-<meta name="description" content="Ultra 룰 154개 · HTTP API 213개 · AI 에이전트 21개 · 테스트 1,034 통과. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta name="description" content="Ultra 룰 135개 · HTTP API 213개 · AI 에이전트 21개 · 테스트 1,032 통과. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
 <meta name="author" content="송창기">
 <meta property="og:type" content="website">
 <meta property="og:title" content="NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼">
-<meta property="og:description" content="Ultra 룰 154개 · HTTP API 213개 · AI 에이전트 21개 · 테스트 1,034 통과. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta property="og:description" content="Ultra 룰 135개 · HTTP API 213개 · AI 에이전트 21개 · 테스트 1,032 통과. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
 <meta property="og:locale" content="ko_KR">
 <meta property="og:url" content="https://nextsast.archives.ai.kr/">
 <meta property="og:site_name" content="송창기 · ARCHIVE">
@@ -22,7 +22,7 @@
 <meta property="og:image:alt" content="NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="NextSAST v7.1 — 정적 애플리케이션 보안 테스팅(SAST) 플랫폼">
-<meta name="twitter:description" content="Ultra 룰 154개 · HTTP API 213개 · AI 에이전트 21개 · 테스트 1,034 통과. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
+<meta name="twitter:description" content="Ultra 룰 135개 · HTTP API 213개 · AI 에이전트 21개 · 테스트 1,032 통과. CVE 8개 소스 통합, ISMS-P 2023 99개 통제 매핑, SARIF 2.1.0·VEX 출력을 갖춘 SAST 플랫폼.">
 <meta name="twitter:image" content="https://nextsast.archives.ai.kr/og.png">
 <meta name="theme-color" content="#14110f">
 <link rel="canonical" href="https://nextsast.archives.ai.kr/">
@@ -280,7 +280,7 @@ html[data-theme="paper"] tbody tr:hover{background:rgba(25,21,18,.03)}
   <section class="hero">
     <p class="kicker">소스코드를 인수하는 담당자 · 정적 분석 · v7.1</p>
     <h1><span class="ln">받은 코드가 안전한지,</span><span class="ln q">어디부터 고칠지까지.</span></h1>
-    <p class="lede">외주든 자체 개발이든, 코드를 넘겨받으면 <b>결함을 찾고 조치 순서를 정하는 일</b>이 먼저입니다. NextSAST는 소스코드를 PC 안에서 정적 분석해 결함을 찾고, KISA·OWASP·ISMS-P 기준에 매핑해 조치 순서와 증적(SARIF·SBOM·VEX·감사로그)까지 남깁니다. 24개 언어, 룰 154개, 에이전트 21개가 한 저장소에서 돕니다.</p>
+    <p class="lede">외주든 자체 개발이든, 코드를 넘겨받으면 <b>결함을 찾고 조치 순서를 정하는 일</b>이 먼저입니다. NextSAST는 소스코드를 PC 안에서 정적 분석해 결함을 찾고, KISA·OWASP·ISMS-P 기준에 매핑해 조치 순서와 증적(SARIF·SBOM·VEX·감사로그)까지 남깁니다. 24개 언어, 룰 171개(Ultra 135), 에이전트 21개가 한 저장소에서 돕니다.</p>
     <div class="actions"><a class="btn solid" href="https://github.com/changgi/nextsast">GitHub 저장소<span class="ar" aria-hidden="true">↗</span></a><a class="btn" href="#measured">실측 보기<span class="ar" aria-hidden="true">↓</span></a></div>
     <ul class="ba" aria-label="지금 하는 방식과 이 도구를 쓴 뒤의 방식">
       <li><span class="bt">지금</span><span class="bx">결함 목록을 받아 엑셀로 옮기고 담당자에게 다시 물어본다</span><span class="ba-arrow" aria-hidden="true">→</span><span class="bgrp"><span class="bt">여기서는</span><span class="bh">결함마다 기준·조치 순서·근거가 붙어 나온다</span></span></li>
@@ -288,7 +288,7 @@ html[data-theme="paper"] tbody tr:hover{background:rgba(25,21,18,.03)}
       <li><span class="bt">지금</span><span class="bx">인터넷 되는 PC에서만 도구를 돌린다</span><span class="ba-arrow" aria-hidden="true">→</span><span class="bgrp"><span class="bt">여기서는</span><span class="bh">코드가 PC 밖으로 나가지 않고 로컬에서 끝난다</span></span></li>
     </ul>
     <p class="banote">수작업 소요 시간은 재지 않았습니다 — 위 비교는 과정 비교이고, 잰 숫자는 01 / 실측에만 적었습니다.</p>
-    <div class="figures"><div class="fig"><b>154</b><span>SAST 룰</span></div><div class="fig"><b>24</b><span>언어</span></div><div class="fig"><b>257</b><span>샘플 검출</span></div><div class="fig"><b>1,032</b><span>테스트 통과</span></div></div>
+    <div class="figures"><div class="fig"><b>171</b><span>SAST 룰</span></div><div class="fig"><b>24</b><span>언어</span></div><div class="fig"><b>257</b><span>샘플 검출</span></div><div class="fig"><b>1,032</b><span>테스트 통과</span></div></div>
     <div class="cross"><span aria-hidden="true">G4</span><a href="https://changgi.archives.ai.kr/hub/">제품군 지도 218점 <span aria-hidden="true">→</span></a><a href="https://changgi.archives.ai.kr/architecture.html">구조도 3장 <span aria-hidden="true">→</span></a></div>
   </section>
 
@@ -298,7 +298,7 @@ html[data-theme="paper"] tbody tr:hover{background:rgba(25,21,18,.03)}
       <li><div><p class="bt2">샘플 스캔 검출</p><span class="bs">표본 · 저장소 samples/ 14파일(합성 취약 코드 8 · 설정 6) / 조건 · 기본 룰셋 276개, 에이전트 끔, 이 PC</span></div><div class="bv">257건 · 88.1초</div><div class="bl"><b>한계</b> · 합성 샘플입니다. 실제 기관 코드의 성능을 보증하지 않습니다</div></li>
       <li><div><p class="bt2">파일 단위 재현율</p><span class="bs">같은 실행 · 취약한 파일 14개 중 1건 이상 검출된 파일</span></div><div class="bv">9/14 · 64.3%</div><div class="bl"><b>미탐</b> · Go · C# · GraphQL · Dockerfile · CI yml 5개는 규칙이 없어 놓쳤습니다</div></li>
       <li><div><p class="bt2">테스트</p><span class="bs">표본 · 저장소 전체 pytest 1,036건</span></div><div class="bv">1,032 통과 · 2 실패</div><div class="bl"><b>환경</b> · 실패 2건은 외부 도구 bandit이 이 PC에 없어서 생긴 것이고, 코드 결함으로 보이지 않습니다 · 2건 건너뜀 · 113.8초</div></li>
-      <li><div><p class="bt2">규칙 · 인터페이스</p><span class="bs">표본 · 저장소 정적 집계와 스캔 메타데이터</span></div><div class="bv">룰 154 · API 213</div><div class="bl"><b>한계</b> · 셈 기준은 저장소 문서고, 룰의 품질을 따로 채점하지는 않았습니다</div></li>
+      <li><div><p class="bt2">규칙 · 인터페이스</p><span class="bs">표본 · 저장소 정적 집계와 스캔 메타데이터</span></div><div class="bv">룰 171 · API 213</div><div class="bl"><b>한계</b> · 셈 기준은 저장소 문서고, 룰의 품질을 따로 채점하지는 않았습니다</div></li>
       <li><div><p class="bt2">오탐(과잉 검출)</p><span class="bs">표본 · 같은 14파일</span></div><div class="bv">재지 않음</div><div class="bl"><b>한계</b> · 정상 코드에서 잘못 잡는 비율은 이번에 재지 않았습니다 — 다음에 정상 샘플을 넣어 잽니다</div></li>
       <li><div><p class="bt2">좁은 화면 가로 넘침</p><span class="bs">조건 · 390×844 한 기기</span></div><div class="bv">0px</div><div class="bl"><b>한계</b> · 여러 단말의 글꼴 크기·확대 설정은 재지 않았습니다</div></li>
     </ol>
@@ -328,7 +328,7 @@ html[data-theme="paper"] tbody tr:hover{background:rgba(25,21,18,.03)}
   <section id="features"><div class="shead"><div class="sidx">03</div><div><h2>탐지에서 컴플라이언스까지</h2><p class="snote">엔진·에이전트·증적 형식이 한 저장소에 있습니다.</p></div></div><div class="idx"><div class="item"><div class="n">01</div><div><h3>24개 언어 스캔</h3><p>Ultra 룰 135개와 멀티언어 룰 19개. IaC·컨테이너·시크릿 룰셋을 함께 씁니다.</p><span class="path">rules/ · iac_rules/</span></div></div><div class="item"><div class="n">02</div><div><h3>OmniCVE Fusion</h3><p>NVD·CISA KEV·CIRCL·KISA KNVD·CVE.org·OSV·CVEDetails·Snyk, 8개 소스를 한 판정으로 모읍니다.</p><span class="path">cve_pipeline/</span></div></div><div class="item"><div class="n">03</div><div><h3>AI 에이전트 21개</h3><p>A1부터 A21까지. A19는 Claude API Guardian으로 코드와 룰을 감시합니다.</p><span class="path">agents/</span></div></div><div class="item"><div class="n">04</div><div><h3>ISMS-P 매핑</h3><p>ISMS-P 2023 통제 99개, KISA 가이드 17개, PQC 권고를 결과에 붙입니다.</p><span class="path">compliance/ · kisa/</span></div></div><div class="item"><div class="n">05</div><div><h3>증적 형식</h3><p>결과를 SARIF 2.1.0, CycloneDX SBOM·AI-BOM, VEX 1.6으로 남깁니다.</p><span class="path">sbom/ · aibom/ · vex/</span></div></div><div class="item"><div class="n">06</div><div><h3>포렌식·DAST</h3><p>루트킷 탐지와 바이러스토탈 연동, 네트워크·DAST 모듈까지 부가 분석을 붙입니다.</p><span class="path">forensic/ · dast/ · network/</span></div></div></div></section><section id="stack"><div class="shead"><div class="sidx">04</div><div><h2>구조와 규모</h2><p class="snote">파일 294개 · Python 76,231줄</p></div></div><div class="panels"><div class="panel"><div class="ph"><b>저장소 구조</b><span>nextsast/</span></div><pre>nextsast/
 ├── main.py              # CLI — serve / scan
 ├── api/api_server.py    # FastAPI + WebSocket · HTTP 213 · WS 2
-├── scanner/ rules/      # SAST engine · 154 rules
+├── scanner/ rules/      # SAST engine · 171 rules
 ├── agents/ agent_ext/   # 21 AI agents
 ├── cve_pipeline/        # 8-source CVE fusion
 ├── compliance/ kisa/    # ISMS-P · KISA
@@ -337,11 +337,11 @@ html[data-theme="paper"] tbody tr:hover{background:rgba(25,21,18,.03)}
 ├── tests/               # pytest · 1,036 collected
 └── samples/             # vulnerable samples (fake keys)</pre></div><div class="panel"><div class="ph"><b>실측 규모</b><span>2026-12-11</span></div><table><thead><tr><th>항목</th><th>수치</th></tr></thead><tbody>
 <tr><td>파일</td><td>294개</td></tr>
-<tr><td>SAST 룰</td><td>154 (Ultra 135 + 멀티언어 19)</td></tr>
+<tr><td>SAST 룰</td><td>171 (Ultra 135 + 멀티언어 19 + IaC·시크릿)</td></tr>
 <tr><td>HTTP API</td><td>213 (FastAPI)</td></tr>
 <tr><td>WebSocket</td><td>2</td></tr>
 <tr><td>AI 에이전트</td><td>21 (A1~A21)</td></tr>
-<tr><td>테스트</td><td>1,034 통과 · 2 스킵</td></tr>
+<tr><td>테스트</td><td>1,032 통과 · 2 실패(bandit 미설치) · 2 스킵</td></tr>
 <tr><td>CVE 소스</td><td>8개 통합</td></tr>
 <tr><td>컴플라이언스</td><td>ISMS-P 99 · KISA 17</td></tr>
 </tbody></table></div></div></section><section id="start"><div class="shead"><div class="sidx">05</div><div><h2>설치와 첫 스캔</h2><p class="snote">Linux · macOS · Windows · Docker</p></div></div><div class="panels"><div class="panel"><div class="ph"><b>터미널</b><span>sh</span></div><pre><span class="k">$</span> bash install.sh          <span class="c"># Windows: install.bat</span>

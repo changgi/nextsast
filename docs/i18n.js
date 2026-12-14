@@ -105,7 +105,7 @@
 "어디부터 고칠지까지.": "and where to start fixing it.",
 "외주든 자체 개발이든, 코드를 넘겨받으면": "Whether it was outsourced or built in house, once code is handed over",
 "결함을 찾고 조치 순서를 정하는 일": "finding the flaws and deciding the order to fix them",
-"이 먼저입니다. NextSAST는 소스코드를 PC 안에서 정적 분석해 결함을 찾고, KISA·OWASP·ISMS-P 기준에 매핑해 조치 순서와 증적(SARIF·SBOM·VEX·감사로그)까지 남깁니다. 24개 언어, 룰 154개, 에이전트 21개가 한 저장소에서 돕니다.": "comes first. NextSAST runs a static analysis of the source on your own PC, maps every finding to KISA, OWASP and ISMS-P, and leaves the fix order with its evidence (SARIF, SBOM, VEX, audit log). 24 languages, 154 rules and 21 agents in one repository.",
+"이 먼저입니다. NextSAST는 소스코드를 PC 안에서 정적 분석해 결함을 찾고, KISA·OWASP·ISMS-P 기준에 매핑해 조치 순서와 증적(SARIF·SBOM·VEX·감사로그)까지 남깁니다. 24개 언어, 룰 171개(Ultra 135), 에이전트 21개가 한 저장소에서 돕니다.": "comes first. NextSAST runs a static analysis of the source on your own PC, maps every finding to KISA, OWASP and ISMS-P, and leaves the fix order with its evidence (SARIF, SBOM, VEX, audit log). 24 languages, 171 rules (135 Ultra) and 21 agents in one repository.",
 "실측 보기": "See the measurements",
 "지금 하는 방식과 이 도구를 쓴 뒤의 방식": "The way it is done now, and the way it goes with this tool",
 "지금": "Today",
@@ -140,7 +140,7 @@
 "· 실패 2건은 외부 도구 bandit이 이 PC에 없어서 생긴 것이고, 코드 결함으로 보이지 않습니다 · 2건 건너뜀 · 113.8초": "· the two failures come from the external bandit binary missing on this PC, not from a code defect · 2 skipped · 113.8s",
 "규칙 · 인터페이스": "Rules · interfaces",
 "표본 · 저장소 정적 집계와 스캔 메타데이터": "Sample · static count of the repository and the scan metadata",
-"룰 154 · API 213": "154 rules · 213 APIs",
+"룰 171 · API 213": "171 rules · 213 APIs",
 "· 셈 기준은 저장소 문서고, 룰의 품질을 따로 채점하지는 않았습니다": "· counted from the repository documents; the quality of the rules was not scored separately",
 "오탐(과잉 검출)": "False positives",
 "표본 · 같은 14파일": "Sample · the same 14 files",
@@ -176,6 +176,8 @@
 "망분리에서 쓰는 길": "The air-gap route",
 "· 저장소를 반입해 install.sh 로 설치하고 scan 만 돌리면 인텔 수집 때문에 막히는 일이 없습니다. 외부 도구(bandit 등)는 미리 같이 반입해야 하며, 없으면 그 항목만 건너뜁니다 — 위 실측의 실패 2건이 그 예입니다.": "· bring the repository in, install with install.sh and run scan only — intel collection will not block you. External tools (bandit and the like) have to be brought in with it; without them only those items are skipped, as the two failures in the measurements above show.",
 "이 페이지는 docs/의 정적 쇼케이스입니다. 저장소를 클론한 뒤 05의 명령과 README.md 절차를 그대로 따르면 됩니다.": "This page is the static showcase in docs/. Clone the repository and follow the commands in 05 and the steps in README.md.",
+"171 (Ultra 135 + 멀티언어 19 + IaC·시크릿)": "171 (135 Ultra + 19 multi-language + IaC and secret rules)",
+"1,032 통과 · 2 실패(bandit 미설치) · 2 스킵": "1,032 passed · 2 failed (bandit not installed) · 2 skipped",
 };
   var RULES = [];
   var TITLE_EN = "NextSAST v7.1 — Static application security testing (SAST) platform";
