@@ -356,7 +356,7 @@ def main()->int:
     ultra_findings = []
     if _ULTRA_AVAILABLE:
         try:
-            ultra_eng = get_ultra_engine()  # 135개 규칙 / 503패턴
+            ultra_eng = get_ultra_engine()  # 135개 규칙 / 504패턴
             for fp in filepaths:
                 ultra_findings.extend(ultra_eng.scan_file(fp))
             if not args.quiet:

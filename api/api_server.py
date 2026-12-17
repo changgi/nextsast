@@ -584,7 +584,7 @@ def create_app(
         """Ultra Rules Engine 통계 (89개 규칙 / 343패턴)"""
         try:
             from rules.world_class import get_ultra_engine
-            eng = get_ultra_engine()  # 135개 규칙 / 503패턴
+            eng = get_ultra_engine()  # 135개 규칙 / 504패턴
             return {"version": "7.1.0", "engine": "ultra-rules", **eng.stats()}
         except ImportError:
             return {"error": "Ultra Rules 모듈 미설치"}

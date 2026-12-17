@@ -28,10 +28,10 @@
 
 ### 추가
 - `tests/test_rule_false_positives.py` — 결함 5종 + 추가 2종의 **오탐 0건 / 실제 취약 탐지 유지**를
-  한 쌍으로 고정하는 회귀 시험 59건.
+  한 쌍으로 고정하는 회귀 시험 62건.
 
 ### 수치
-- pytest **1,093 passed · 2 skipped** (1,095 수집) · Ultra 룰 **154** · 패턴 503.
+- pytest **1,096 passed · 2 skipped** (1,098 수집) · Ultra 룰 **154** · 패턴 504.
 
 ---
 

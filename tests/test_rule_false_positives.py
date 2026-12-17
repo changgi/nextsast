@@ -107,6 +107,14 @@ class TestGOV004CsrfWordBoundary:
         code = 'const approveDocument = async (req, res) => { res.json({ok: true}); };'
         assert "ULTRA-GOV-004" in scan(engine, code, "javascript", "routes.js")
 
+    def test_sign_off_label_is_not_csrf(self, engine):
+        """UI 라벨·문서에 쓰는 'sign-off' 는 결재 서명 코드가 아니다(3차 재스캔 실측)."""
+        assert "ULTRA-GOV-004" not in scan(engine, 'const label = "Sign-off";', "javascript", "a.js")
+        assert "ULTRA-GOV-004" not in scan(engine, 'sign-off pending review', "javascript", "a.js")
+
+    def test_sign_off_call_is_detected(self, engine):
+        assert "ULTRA-GOV-004" in scan(engine, 'sign_off(document_id)', "python", "views.py")
+
     def test_approve_route_without_csrf_is_detected(self, engine):
         code = '@PostMapping("/approve")\npublic String approve(HttpServletRequest req) { return "ok"; }'
         assert "ULTRA-GOV-004" in scan(engine, code, "java", "ApprovalController.java")
@@ -156,6 +164,11 @@ class TestPIIKR005AccountNumber:
 
     def test_iso_date_is_not_an_account(self, engine):
         assert "ULTRA-PII-KR-005" not in scan(engine, 'd = "2026-12-17"', "python", "a.py")
+
+    def test_bank_filename_is_not_an_account(self, engine):
+        """`국민은행_2026-11` 같은 파일명은 계좌번호가 아니다(3차 재스캔 실측)."""
+        assert "ULTRA-PII-KR-005" not in scan(engine, 'f = "국민은행_2026-11"', "python", "a.py")
+        assert "ULTRA-PII-KR-005" in scan(engine, '국민은행 110-123-456789', "python", "a.py")
 
 
 # ══ ④ ULTRA-SC-002 — CI/CD 시크릿 ═════════════════════════════════════════════
