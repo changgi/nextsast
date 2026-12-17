@@ -346,7 +346,7 @@ class NotificationReporter:
                     "rule":        f.get("rule_id") or f.get("pattern",""),
                     "law_refs":    f.get("law_refs") or [],
                     "isms_control": f.get("isms_p_control") or f.get("isms_control",""),
-                    "evidence_integrity": hashlib.md5(
+                    "evidence_integrity": hashlib.sha256(
                         str(f).encode()
                     ).hexdigest(),
                 }

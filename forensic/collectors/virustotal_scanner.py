@@ -279,7 +279,7 @@ class VirusTotalScanner:
             return {"error": "API 키 없음"}
 
         url_id = base64.urlsafe_b64encode(url.encode()).decode().rstrip("=")
-        url_hash = hashlib.md5(url.encode()).hexdigest()
+        url_hash = hashlib.sha256(url.encode()).hexdigest()
 
         # 캐시 확인
         cached = self._get_cached_url(url_hash)
@@ -923,16 +923,6 @@ class VirusTotalScanner:
     def _calc_sha256(self, file_path: str) -> Optional[str]:
         try:
             h = hashlib.sha256()
-            with open(file_path, "rb") as f:
-                for chunk in iter(lambda: f.read(65536), b""):
-                    h.update(chunk)
-            return h.hexdigest()
-        except (OSError, PermissionError):
-            return None
-
-    def _calc_md5(self, file_path: str) -> Optional[str]:
-        try:
-            h = hashlib.md5()
             with open(file_path, "rb") as f:
                 for chunk in iter(lambda: f.read(65536), b""):
                     h.update(chunk)

@@ -41,7 +41,9 @@ def init_historical():
     from cve_pipeline.historical_db import HistoricalDatabase
     db = HistoricalDatabase(db_path=f"{data_dir}/historical.db")
     s  = db.stats()
-    assert s['total_cwe_records'] >= 200, "CWE 레코드 부족"
+    # `assert` 는 `python -O` 에서 사라진다 — 마이그레이션 사전조건은 명시적으로 검사한다.
+    if s['total_cwe_records'] < 200:
+        raise RuntimeError(f"CWE 레코드 부족: {s['total_cwe_records']}건")
     return s
 
 migrate("Historical DB 초기화 (CWE/OWASP/ISMS-P)", init_historical)
@@ -89,7 +91,8 @@ migrate("Forensic DB 스키마 확인", check_forensic)
 # 6. VERSION 파일 확인
 def check_version():
     v = open("VERSION").read().strip()
-    assert v == "7.1.0", f"버전 불일치: {v}"
+    if v != "7.1.0":
+        raise RuntimeError(f"버전 불일치: {v}")
 
 migrate("VERSION 파일 확인 (7.1.0)", check_version)
 

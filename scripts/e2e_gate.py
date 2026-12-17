@@ -285,11 +285,21 @@ def expand(cmd: str, tmp: pathlib.Path) -> str:
                .replace("{tmp}", str(tmp).replace("\\", "/")))
 
 
+def _argv(cmd: str) -> list[str]:
+    """명령 문자열 → 인자 목록. 셸을 거치지 않는다(KISA-1-05 · CWE-78).
+
+    게이트가 돌리는 명령은 저장소의 시험 정의에서 오지만, 스캐너 자신이 `shell=True` 로
+    명령을 실행하는 모습을 남길 이유는 없다. 문자열은 `shlex.split` 으로 나눈다.
+    """
+    import shlex
+    return shlex.split(cmd, posix=(os.name != "nt"))
+
+
 def run_cli(check: dict, root: pathlib.Path, tmp: pathlib.Path, timeout: int) -> dict:
     cmd = expand(check["command"], tmp)
     t0 = time.perf_counter()
     try:
-        r = subprocess.run(cmd, cwd=str(root), shell=True, capture_output=True,
+        r = subprocess.run(_argv(cmd), cwd=str(root), capture_output=True,
                            text=True, encoding="utf-8", errors="replace", timeout=timeout)
         rc, out = r.returncode, (r.stdout or "") + (r.stderr or "")
     except subprocess.TimeoutExpired as exc:

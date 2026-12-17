@@ -1057,7 +1057,7 @@ class OSLogCollector:
             elif "MEDIUM" in sevs:
                 severity = "MEDIUM"
 
-        content_hash = hashlib.md5(
+        content_hash = hashlib.sha256(
             f"{source_path}{content_brief[:100]}{datetime.now().minute}".encode()
         ).hexdigest()
 

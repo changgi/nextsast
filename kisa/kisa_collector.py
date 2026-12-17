@@ -312,7 +312,7 @@ class KISACollector:
             return False
         ntt_id   = record.get("ntt_id", "")
         channel  = record.get("channel", "")
-        rec_hash = hashlib.md5(
+        rec_hash = hashlib.sha256(
             f"{ntt_id}{channel}{record.get('title','')}".encode()
         ).hexdigest()
 

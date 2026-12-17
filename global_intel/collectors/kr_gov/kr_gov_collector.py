@@ -650,7 +650,7 @@ class KRGovCollector:
 
     def _build_item(self, feed: Dict, title: str, link: str,
                     desc: str, pub: str) -> Optional[Dict]:
-        content_hash = hashlib.md5(
+        content_hash = hashlib.sha256(
             f"{feed['id']}{title}{link}".encode()
         ).hexdigest()
         cve_ids = list(set(re.findall(r'CVE-\d{4}-\d{4,7}', title + " " + desc)))

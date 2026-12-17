@@ -1037,7 +1037,7 @@ class SysmonCollector:
         """파일에서 의심 문자열 추출 (strings 방식)"""
         sus = []
         patterns = [
-            r"http://\S+", r"https://\S+", r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+",
+            r"http://\S+", r"https://\S+", r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}:\d+",  # nextsast:ignore — 추출용 정규식 목록
             r"(?:cmd|powershell|bash|sh)\s+[-/]",
             r"(?:AKIA|ASIA)[A-Z0-9]{16}",     # AWS 키
             r"password\s*=\s*\S+",

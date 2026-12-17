@@ -95,12 +95,14 @@ PART3_RULES: list[UltraRule] = [
         cwe_ids=["CWE-346"], owasp_refs=["A01:2025"],
         isms_p_ctrl="2.10.1", law_refs=[],
         patterns=[
-            r'WebSocket\s*\((?!.*origin)',
-            r'new\s+WebSocket\s*\(',
+            # `new WebSocket(...)`(클라이언트 생성)는 Origin 검증 자리가 아니다 — 서버가 검증한다.
+            # 2026-12-17 5차 자기탐지: 대시보드 데모 페이지의 `new WebSocket(...)` 가 HIGH 로 올라왔다.
+            r'(?<!new\s)WebSocket\s*\((?!.*origin)',   # `new WebSocket(`(클라이언트)는 서버 검증 자리가 아니다
             r'websocket\.accept\s*\(\s*\)',
             r'upgrade.*websocket(?!.*check.*origin)',
         ],
         languages=["javascript","python","go","java"],
+        match_filter="ws_origin",
         description="WebSocket 연결 시 Origin 헤더 미검증 — 크로스 사이트 WebSocket 탈취",
         remediation="Origin 화이트리스트 검증, CSRF 토큰 WebSocket 초기 핸드셰이크에 포함",
         cvss_base=7.5, exploitability="medium",
@@ -356,7 +358,7 @@ PART3_RULES: list[UltraRule] = [
         patterns=[
             r'print\s*\(.*(?:event\[|event\.get).*(?:password|ssn|credit)',
             r'console\.log\s*\(.*event\b',
-            r'logger\.info\s*\(.*event\b',
+            r'logger\.(?:info|debug)\s*\([^)\n]*\bevent\s*(?:\[|\.get\s*\()',
         ],
         languages=["python","javascript"],
         description="Lambda/ECS 이벤트 객체 전체 로깅 — CloudWatch에 개인정보 저장",
@@ -432,6 +434,7 @@ PART3_RULES: list[UltraRule] = [
         description="기록관리시스템에서 소유권 검증 없이 기록물 접근 — 타 기관 기록 노출",
         remediation="기록물 접근 시 소속기관·권한 검증 필수, 접근 감사로그 기록",
         cvss_base=9.1, exploitability="high",
+        match_filter="param_sql",
         tags=["기록관리","공공기록물","idor","접근통제","국가기록원"],
     ),
     UltraRule(
@@ -461,6 +464,7 @@ PART3_RULES: list[UltraRule] = [
         description="전자결재·전자서명에 CSRF 방어 없음 — 악성 사이트에서 무단 결재 가능",
         remediation="CSRF 토큰 필수, SameSite=Strict 쿠키, Referer 검증",
         cvss_base=8.1, exploitability="medium",
+        match_filter="approval_route",
         tags=["egov","전자결재","csrf","행정정보시스템"],
     ),
     UltraRule(
@@ -545,7 +549,8 @@ PART3_RULES: list[UltraRule] = [
             r'powershell\s+-(?:enc|EncodedCommand)\s+',
             r'cmd\.exe\s*/c\s+',
             r'wscript\.shell.*exec',
-            r'subprocess.*\[.*(?:cmd\.exe|powershell|bash|sh)',
+            r'subprocess.*\[\s*["\'](?:[\w/\\.]*/)?(?:cmd\.exe|powershell|pwsh|bash|sh|zsh)["\']',
+            r'subprocess[^\n]*shell\s*=\s*True',
         ],
         languages=["python","javascript","csharp","vbscript"],
         description="MITRE ATT&CK T1059 — 인터프리터를 통한 명령 실행 (APT 공격 패턴)",

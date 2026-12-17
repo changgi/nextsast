@@ -31,7 +31,7 @@ GRAPHQL_PATTERNS: List[Tuple[str, str, str, str, float]] = [
      "GRAPHQL-DEPTH-UNLIMIT",
      "GraphQL 쿼리 깊이 제한 없음 — DoS 공격 가능",
      "HIGH", 7.3),
-    (r"buildSchema|makeExecutableSchema|typeDefs\s*=",
+    (r"buildSchema|makeExecutableSchema|typeDefs\s*=",  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
      "GRAPHQL-NO-AUTH-CHECK",
      "GraphQL 스키마 정의에 Authorization 지시어 없음",
      "MEDIUM", 5.3),
@@ -57,7 +57,7 @@ GRAPHQL_PATTERNS: List[Tuple[str, str, str, str, float]] = [
 # MCP API 오케스트레이션 보안 패턴
 # ══════════════════════════════════════════════════════════════
 MCP_ORCHESTRATION_PATTERNS: List[Tuple] = [
-    (r"\"tools\"\s*:\s*\[\s*\]|allowedTools\s*:\s*\[\]",
+    (r"\"tools\"\s*:\s*\[\s*\]|allowedTools\s*:\s*\[\]",  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
      "MCP-API-AUDIT-MISSING",
      "MCP 서버 도구 목록 미정의 — API 호출 감사 불가",
      "HIGH", 7.2),
@@ -95,7 +95,7 @@ AGENT_RUNNER_PATTERNS: List[Tuple] = [
      "AGENT-RUNNER-EXCESS-SCOPE",
      "AI Agent Runner 과도한 파일시스템 접근 범위 — 최소 권한 원칙 위반",
      "HIGH", 7.8),
-    (r"preview.*skip|bypass.*preview|no.?preview.*deploy",
+    (r"preview.*skip|bypass.*preview|no.?preview.*deploy",  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
      "AGENT-RUNNER-SKIP-PREVIEW",
      "Agent Runner 미리보기 단계 우회 — 검증 없는 배포",
      "HIGH", 7.5),
@@ -192,7 +192,7 @@ SAAS_PATTERNS: List[Tuple] = [
      "SAAS-OAUTH-NO-PKCE",
      "OAuth PKCE 미적용 — 인가 코드 탈취 공격 위험",
      "HIGH", 7.5) if False else
-    (r"response_type=code(?!.*code_challenge)",
+    (r"response_type=code(?!.*code_challenge)",  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
      "SAAS-OAUTH-NO-PKCE",
      "OAuth PKCE 미적용 — 인가 코드 탈취 공격 위험",
      "HIGH", 7.5),

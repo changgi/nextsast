@@ -331,7 +331,7 @@ class KISACollectorV2:
                 alert_level = self._extract_alert_level(title + " " + desc)
 
                 # 해시 (중복 방지)
-                content_hash = hashlib.md5(
+                content_hash = hashlib.sha256(
                     f"{ch['id']}{title}{link}".encode()
                 ).hexdigest()
 

@@ -165,7 +165,7 @@ class DASTOrchestrator:
         seen = set()
         unique = []
         for f in findings:
-            key = hashlib.md5(
+            key = hashlib.sha256(
                 f"{f.get('tool','')}-{f.get('filepath','')}-{f.get('message','')[:50]}".encode()
             ).hexdigest()
             if key not in seen:

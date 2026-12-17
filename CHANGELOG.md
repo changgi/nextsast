@@ -6,6 +6,104 @@
 
 ---
 
+## [Unreleased] — 2026-12-17 (6차) — 자기탐지 484 → **0** · 주석/docstring 건너뛰기 · `# nextsast:ignore` · 스니펫 카탈로그 JSON 분리
+
+5차에서 171룰이 기준선이 되면서 **`nextsast` 자기탐지가 484건**(CRITICAL 108)이 됐다. 파일·줄을
+전부 열어 원인을 나눠 보니 세 종류가 섮여 있었다 — 도구가 자기 코드에서 무엇을 보고 있었는지가
+그대로 드러난 셈이다.
+
+| 원인 | 건수 | 처리 |
+|---|---:|---|
+| **탐지 패턴·예시 문자열**(스캐너 지식베이스) | 175 | 스니펫 카탈로그를 `data/snippets/*.json` 으로 분리 · 의도된 줄에 `# nextsast:ignore` |
+| **진짜 개선할 코드** | 265 | 아래 '고친 코드' — md5 지문·오류 상세 응답·`shell=True`·CORS·WebSocket Origin |
+| **규칙 자체의 결함** | 44 | 아래 '고친 규칙' — 부분 문자열·문맥 오해 |
+
+### 신규 — `# nextsast:ignore` / `# nextsast:ignore-file` (`rules/suppression.py`)
+
+```python
+x = os.system(cmd)                        # nextsast:ignore
+PATTERN = r"eval\\s*\\("                   # nextsast:ignore KR-GOV-KISA-1-02-CODE-001
+KEY = "AKIAIOSFODNN7EXAMPLE"              # nextsast:ignore — AWS 공식 예시 키
+```
+
+* `nextsast:ignore` — 그 줄의 모든 finding 을 버린다. 뒤에 룰 ID 를 쉼표로 적으면 그 룰만.
+* `nextsast:ignore-file` — 파일 전체. **머리 20줄 안**에 있어야 한다(문자열 속 문구가 파일을 조용히 끄지 못하게).
+* 표시가 없으면 아무것도 버리지 않는다 — 감도를 낮추는 기본값은 없다.
+
+### 수정 — 주석·docstring 은 실행되지 않는다
+
+L1 엔진은 처음부터 `#` 줄을 건너뛰었는데 **Ultra 엔진은 보지 않았다**. 그래서 룰 설명을 적은
+주석(`# Math.random() 은 애니메이션용`)과 모듈 docstring(`Event 8 — CreateRemoteThread …`)이
+HIGH/CRITICAL 로 올라갔다. 두 엔진이 `rules/suppression.py` 의 **같은 기준**으로 주석 줄·
+(Python) 모듈/클래스/함수 docstring·줄 끝 주석 꼬리를 건너뛴다.
+
+### 수정 — 고친 규칙 (오탐 0 · 탐지 유지 쌍을 `tests/test_rule_false_positives.py` N절에 고정)
+
+| 룰 | 결함 | 고친 방식 |
+|---|---|---|
+| `ULTRA-SESS-001` | `cookie.*(?!.*SameSite)` 가 `Cookies`·`Login Data`(브라우저 아티팩트)·`cookie` 파라미터를 전부 잡았다 | 쿠키 **쓰기 싱크**(`set_cookie(`·`document.cookie =`·`res.cookie(`·`Set-Cookie:`)를 요구 + 필터 `cookie_attrs`(같은 줄·다음 4줄에 Secure/HttpOnly/SameSite 가 모두 있으면 통과) |
+| `ULTRA-FIN-KR-002` | `pan\s*=\s*"[0-9]+"` 가 `colspan="5"` 의 `pan="5"` 에 적중 | 단어 경계 + 자릿수(12~19) + `\bpan\s*=` |
+| `ULTRA-ATTCK-003` | `subprocess.*\[.*sh` 가 `["tshark"…]`·`["ls"…]`·`shlex` 에 적중 | `[\"'](?:[\w/\\.]*/)?(?:cmd\.exe|powershell|pwsh|bash|sh|zsh)[\"']` 또는 `shell=True` |
+| `ULTRA-TLS-002` | `homepage="http://…"`·`print("http://…")`·`{http://maven.apache.org/…}` QName·`r"http://\\S+"` | 필터 `http_endpoint` 확장(메타 인자·표시 출력·QName·정규식) |
+| `KR-GOV-KISA-LOG-PII-001` | `\bkey\b` 가 피드 키(`, key,`)·`API Key: '있음'` 을 잡았다 | 비밀 이름을 좁히고 필터 `log_pii`(존재 여부 신고는 통과) |
+| `KR-GOV-KISA-2-05-PLAINTEXT-001` | `export VT_API_KEY='your_key'` 안내문·`AKIAIOSFODNN7EXAMPLE` | 필터 `literal_secret` 에 자리표시자 목록 |
+| `ULTRA-AUTH-001` | 위와 같은 안내문이 CRITICAL | 필터 `literal_secret` 연결 |
+| `VIBE-APIKEY-CLIENT` | `export VT_API_KEY="your_virustotal_api_key"` | 필터 `literal_secret` 연결 |
+| `SBOM-NO-LOCKFILE` | 부정 lookahead 의 세 번째 갈래에 `[^\n]*` 이 빠져 `pip install … -r requirements.txt` 가 걸렸다 | `(?![^\n]*(?:==|--hash|\s-r\s))` |
+| `ULTRA-GOV-003` | `WHERE cve_id=?` 바인딩 쿼리 | 필터 `param_sql` |
+| `ULTRA-GOV-004` | `def approve(` 함수 정의(전자결재 라우트 아님) | 필터 `approval_route` — 앞 5줄에 라우트 선언이 있을 때만 |
+| `ULTRA-AWS-003` | `logger.info("…", event.src_path)`(파일 이벤트) | `event[`·`event.get(` 만 |
+| `ULTRA-SSRF-001` | `requests.get(URL, params={…})` 의 `params=` 키워드 | URL 인자 자리만 |
+| `ULTRA-FW-004` | `xml.etree.ElementTree.parse`(표준 라이브러리는 외부 엔티티 미확장) | 필터 `xml_parser` — lxml/minidom/sax 만 |
+| `KR-GOV-KISA-4-01-ERROR-INFO` | CLI 수집기의 `return {"error": str(e)}`(HTTP 응답 아님) | 필터 `http_error_response` — `return` 형태만 HTTP 표면이 있는 파일로 한정(객체 로깅 줄은 그대로) |
+| `ULTRA-WEB-005` | `new WebSocket(…)`(클라이언트 생성자)·Origin 을 검사하는 핸들러 | 패턴에서 클라이언트 제외(`(?<!new\s)`) + 필터 `ws_origin`(핸들러 +30줄 안 검사) |
+| `VIBE-AUTH-MISSING` | `/api/v1/health` 가 공개 경로로 인식되지 않았다 | `_PUBLIC_PATH` 에 `v\d+/` 허용 |
+
+### 수정 — 고친 코드 (진짜 개선)
+
+* **약한 해시 → SHA-256** (25곳): 포렌식 증거 무결성(`evidence_integrity`)·수집기 중복제거 키·
+  캐시 키·스캔 비교 지문. `hashlib.md5` 26건 + `sha1` 1건이 사라지고, VT 조회 캐시도 SHA-256.
+  쓰이지 않던 `_calc_md5()` 는 삭제.
+* **오류 상세 응답**(`api/api_server.py`): `return {"error": str(e)}` 193곳 + `HTTPException(detail=str(e))` 7곳을
+  `_api_error(e)`/`_error_detail(e)` 로 — 응답에는 `{"error": "내부 처리 중 오류가 발생했습니다", "error_ref": "…"}`,
+  원인은 서버 로그(`ref=`)에만. 클라이언트로 파일 경로·SQL·내부 호스트명이 나가지 않는다(KISA-4-01 · CWE-209).
+* **CORS** (`api/api_server.py`): `allow_origins=["*"]` → 기본은 교차 출처 없음, `NEXTSAST_ALLOWED_ORIGINS` 로만 개방.
+* **WebSocket Origin**: `/ws/events`·`/ws/scan-live` 핸드셰이크에서 Origin 검사(`_ws_origin_ok`) — 다르면 1008(CWE-1385).
+  데모 페이지는 `wss:` 를 자동 선택.
+* **`shell=True` 제거**(`scripts/e2e_gate.py`·`gate_selftest.py`·`verify_doc_sync.py`): `shlex.split` + 인자 목록.
+* **`assert` → 명시적 검사**(`scripts/migrate_db.py`): `python -O` 에서 사라지지 않게.
+* **CI**: `pip install pyflakes==3.2.0`(고정) · `gitleaks` 시크릿 스캔 단계 추가(실행 워크플로 + 템플릿 2종).
+* **`docs/i18n.js`**: 빈 `catch` 에 이유를 적고, 번역 문자열 출력 줄에 표시.
+
+### 정리 — 지식베이스를 코드에서 꺼냈다
+
+| 이전 | 이후 |
+|---|---|
+| `scanner/remediation_advisor.py` 의 `REMEDIATION_DB`(8종) | `data/snippets/remediation_db.json` |
+| `scanner/patch_snippet_generator.py` 의 `PATCH_DB`(11종) | `data/snippets/patch_db.json` |
+| `scanner/patch_snippets_multilang.py` 의 `MULTILANG_PATCH_DB`(13종) | `data/snippets/multilang_patch_db.json` |
+| `kisa/kisa_remediation_guide.py` 의 `KISA_VULN_GUIDE`(17)·`KISA_CRYPTO_GUIDANCE`(6)·`KISA_TO_ISMS`(13) | `data/snippets/kisa_guide.json` |
+| `scripts/demo_scan.py` 의 `VULN_SAMPLES`(6파일) | `samples/demo_bundle/` (데모는 그 디렉터리를 스캔) |
+
+`rules/`·`samples/`·`tests/` 와 같은 성격(취약 예시 카탈로그)이라 조직 스캔의 자기 픽스처 목록에
+`data/snippets/` 을 더했다(`run_org_scan.py`). 모듈 API(`REMEDIATION_DB`·`PATCH_DB`…)는 그대로다.
+
+### 결과 — 자기탐지 (같은 파일 정책, 171룰)
+
+| | 5차 `v171` | **6차** |
+|---|---:|---:|
+| 합계 | **484** | **0** |
+| CRITICAL | 108 | 0 |
+| HIGH | 104 | 0 |
+| MEDIUM | 243 | 0 |
+| LOW | 28 | 0 |
+| INFO | 1 | 0 |
+
+### 시험
+- `tests/test_suppression.py` 신규(25건) — 표시 문법·주석/docstring 판별·두 엔진 통합·**자기탐지 상한 0건**
+- `tests/test_rule_false_positives.py` 280 → **350**(N절 13개 클래스, 오탐 0 + 탐지 유지 쌍)
+- 전체 **1,384 passed · 2 skipped**(1,386 수집) · `gate_selftest` 통과 · `verify_doc_sync --gate` 4/4
+
 ## [Unreleased] — 2026-12-17 (5차) — 171룰 기준선 전환에 맞춘 심각도 조정 · CI 중복 사본 제거
 
 4차 전수(239저장소)에서 66룰 2,937 → 171룰 3,684(+747)이 됐고, 그 증가분의 60%가 두 룰이었다.

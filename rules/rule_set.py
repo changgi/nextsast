@@ -713,9 +713,12 @@ RULE_SET: List[Dict] = [
             "fix_guide": "로그에 민감정보를 마스킹(예: ***로 치환)하고, MDC(Mapped Diagnostic Context) 필터를 활용하십시오.",
             "references": ["https://cwe.mitre.org/data/definitions/532.html"],
         },
+        "match_filter": "log_pii",     # `'있음' if api_key else '없음'` 같은 상태 신고는 값 노출이 아니다
         "patterns": {
-            "python":     [r'(?:logging|logger|log)\.(?:info|debug|warning|error|critical)\s*\(.*(?:password|token|secret|\bkey\b)', r'print\s*\(.*(?:password|token|secret)'],
-            "javascript": [r'console\.(?:log|debug|info|warn)\s*\(.*(?:password|token|secret|\bkey\b)', r'logger\.(?:info|debug)\s*\(.*(?:password|token)'],
+            # `\bkey\b` 는 피드 키·딕셔너리 키를 로그로 남기는 줄까지 잡았다(2026-12-17 5차 자기탐지 7건).
+            # 비밀 이름이 **값처럼** 로그에 들어가는 형태만 본다.
+            "python":     [r'(?:logging|logger|log)\.(?:info|debug|warning|error|critical)\s*\(.*(?:password|passwd|token|secret|api[_-]?key|access[_-]?key|private[_-]?key)', r'print\s*\(.*(?:password|token|secret)'],
+            "javascript": [r'console\.(?:log|debug|info|warn)\s*\(.*(?:password|token|secret|apiKey|api_key)', r'logger\.(?:info|debug)\s*\(.*(?:password|token)'],
             "java":       [r'(?:log(?:ger)?|System\.out)\.(?:info|debug|error|println)\s*\(.*(?:password|passwd|token|secret)'],
         },
     },

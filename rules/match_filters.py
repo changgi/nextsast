@@ -282,7 +282,7 @@ def sql_time_delay(line: str, match: Any, ctx: Dict) -> bool:
     low = text.lower()
     if low.startswith("waitfor"):            # WAITFOR DELAY 는 SQL 전용 문법
         return True
-    start = getattr(match, "start", lambda: 0)()
+    start = _rel_start(match, ctx)
     if _SAFE_SLEEP_OBJ.search(line[:start + len(text)]):
         return False                          # time.sleep / asyncio.sleep 등
     if _inside_quote(line, start) and _SQL_HINT.search(line):
@@ -316,8 +316,15 @@ _META_KEYS = (
 
 @register("http_endpoint")
 def http_endpoint(line: str, match: Any, ctx: Dict) -> bool:
-    """`http://iiif.io/...` 같은 이름공간·라이선스·식별자 URL 은 평문 통신이 아니다."""
-    start = getattr(match, "start", lambda: 0)()
+    """`http://iiif.io/...` 같은 이름공간·라이선스·식별자 URL 은 평문 통신이 아니다.
+
+    2026-12-17 5차 자기탐지에서 세 가지가 더 드러났다(전수에도 같은 몫이 있다).
+      · `{http://maven.apache.org/POM/4.0.0}dependency` — XML 이름공간(QName)
+      · `homepage="http://w3af.org"` — 도구 메타데이터
+      · `print(f"  주소 : http://{host}:{port}")` — 콘솔에 보여 주는 주소
+    셋 다 **요청을 보내는 코드**가 아니다.
+    """
+    start = _rel_start(match, ctx)
     tail = line[start:]
     m = re.match(r"http://([^/\"'\s,)>`]+)", tail, re.I)
     host = (m.group(1) if m else "").lower()
@@ -326,7 +333,23 @@ def http_endpoint(line: str, match: Any, ctx: Dict) -> bool:
     low = line.lower()
     if any(k in low for k in _META_KEYS):
         return False
+    if _META_KW.search(line):                  # homepage="…"·docs_url="…" 같은 메타 인자
+        return False
+    if line[:start].rstrip().endswith("{") and "}" in tail[:80]:
+        return False                           # XML QName `{http://…}dependency`
+    if _SHOW_TEXT.search(line):                # 콘솔·도움말·로그로 보여 주는 주소
+        return False
+    if "{" in host:                            # `http://{host}:{port}` — 템플릿
+        return False
+    if re.search(r"[\\\[\]]", tail[:80]):
+        return False                           # `r"http://\\S+"` — 추출용 정규식
     return True
+
+
+# 메타데이터 인자·표시용 출력 — 통신이 아니다.
+_META_KW = re.compile(r"\b(?:homepage|website|docs?_url|documentation|repository|source_url|"
+                      r"issue_url|license_url|reference|icon|logo)\s*=", re.I)
+_SHOW_TEXT = re.compile(r"(?:^|\b)(?:print|console\.(?:log|info|warn)|logger\.\w+|echo|printf)\s*\(", re.I)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -376,9 +399,26 @@ _ENV_REF = re.compile(
 
 @register("literal_secret")
 def literal_secret(line: str, match: Any, ctx: Dict) -> bool:
-    """값이 환경변수·CI 시크릿 참조면 하드코딩이 아니다."""
+    """값이 환경변수·CI 시크릿 참조거나 **문서용 자리표시자**면 하드코딩이 아니다.
+
+    2026-12-17 5차 자기탐지: `export VT_API_KEY='your_key'` 같은 **설정 안내문**과
+    `AKIAIOSFODNN7EXAMPLE`(AWS 공식 예시)가 CRITICAL 로 올라왔다. 값을 바꾸라는
+    안내문은 유출된 비밀이 아니다.
+    """
     text = match.group(0) if hasattr(match, "group") else str(match)
-    return not _ENV_REF.search(text)
+    if _ENV_REF.search(text):
+        return False
+    return not _PLACEHOLDER_VALUE.search(text)
+
+
+# 문서·예시용 자리표시자 — 이 값으로는 어떤 서비스에도 로그인할 수 없다.
+_PLACEHOLDER_VALUE = re.compile(
+    r"""(?:["'][^"']*(?:your|YOUR)[- _]?(?:key|token|secret|api)|"""
+    r"""<[^>]{2,}>|\b(?:changeme|placeholder|dummy|fake|redacted|example)\b|AKIAIOSFODNN7EXAMPLE|"""
+    r"""\b(?:your[_-]?(?:key|token|secret|api[_-]?key)|YOUR_[A-Z_]+)\b|"""
+    r"""sk-abc123|x{6,}|\*{6,})""",
+    re.I,
+)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -471,6 +511,19 @@ def toctou_fs(line: str, match: Any, ctx: Dict) -> bool:
 # ══════════════════════════════════════════════════════════════════════════════
 # 파일 단위 도우미 — 아래 필터들은 한 줄로는 알 수 없는 '파일 전체' 사실을 본다
 # ══════════════════════════════════════════════════════════════════════════════
+def _rel_start(match: Any, ctx: Dict) -> int:
+    """매칭 시작 위치를 **줄 기준**으로 돌려준다.
+
+    L1 은 줄마다 정규식을 돌려 위치가 이미 줄 기준이지만, Ultra 는 파일 전문에
+    `finditer` 를 걸어 위치가 파일 기준이다. 문맥 필터가 `line[:start]` 를 쓸 때
+    두 엔진의 기준이 어긋나면 필터가 조용히 틀린 판단을 한다
+    (2026-12-17 5차: `{http://maven.apache.org/...}` 이름공간이 계속 잡힌 원인).
+    """
+    pos = getattr(match, "start", lambda: 0)()
+    base = ctx.get("line_start")
+    return max(0, pos - base) if isinstance(base, int) else pos
+
+
 def _file_lines(ctx: Dict) -> List[str]:
     return _ctx_lines(ctx)[0]
 
@@ -716,7 +769,7 @@ _ROUTE_LINE = re.compile(
 
 # 공개가 정상인 경로 — 인증이 없는 것이 결함이 아니다.
 _PUBLIC_PATH = re.compile(
-    r"""["'`]/?(?:api/)?(?:healthz?|health/?check|ping|metrics|status|version|favicon\.ico|"""
+    r"""["'`]/?(?:api/)?(?:v\d+/)?(?:healthz?|health/?check|ping|metrics|status|version|favicon\.ico|"""
     r"""robots\.txt|sitemap\.xml|manifest\.json|index\.html)?["'`]\s*[,)]"""
     r"""|["'`]/["'`]\s*[,)]""",
     re.I,
@@ -773,6 +826,160 @@ def llm_limit(line: str, match: Any, ctx: Dict) -> bool:
     if _LLM_LIMIT.search(line):
         return False
     return not any(_LLM_LIMIT.search(ln) for ln in _next_lines(ctx, 8))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉒ 쿠키 보안 속성 — ULTRA-SESS-001
+# ══════════════════════════════════════════════════════════════════════════════
+_COOKIE_SINK = re.compile(
+    r"(?:set_cookie\s*\(|document\.cookie\s*=|res\.cookie\s*\(|\bcookies?\.set\s*\(|Set-Cookie\s*:)",
+    re.I,
+)
+_COOKIE_SECURE = re.compile(r"secure|https_only|httpsonly", re.I)
+_COOKIE_HTTPONLY = re.compile(r"httponly", re.I)
+_COOKIE_SAMESITE = re.compile(r"samesite", re.I)
+
+
+@register("cookie_attrs")
+def cookie_attrs(line: str, match: Any, ctx: Dict) -> bool:
+    """쿠키를 **쓰는 줄**에서만 보고, 세 속성이 모두 보이면 통과시킨다.
+
+    5차 자기탐지(2026-12-17)에서 `cookie.*(?!.*SameSite)` 가 `Cookies`, `Login Data`
+    같은 **브라우저 아티팩트 이름**과 `cookie` 파라미터를 전부 잡았다(세션 탈취 아님).
+    이제 싱크(쓰기 호출)를 먼저 요구하고, 속성은 같은 줄 + 다음 4줄(옵션 딕셔너리가
+    여러 줄인 경우)에서 찾는다.
+    """
+    text = match.group(0) if hasattr(match, "group") else str(match)
+    if not _COOKIE_SINK.search(text):
+        return False
+    window = " ".join([line] + _next_lines(ctx, 4))
+    have = (bool(_COOKIE_SECURE.search(window))
+            and bool(_COOKIE_HTTPONLY.search(window))
+            and bool(_COOKIE_SAMESITE.search(window)))
+    return not have
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉓ 오류 상세 노출 — KR-GOV-KISA-4-01-ERROR-INFO (파일 단위 문맥)
+# ══════════════════════════════════════════════════════════════════════════════
+_HTTP_SURFACE = re.compile(
+    r"@(?:app|router|bp|api|blueprint)\.(?:route|get|post|put|patch|delete|websocket)\b"
+    r"|\b(?:app|router|server|fastify|blueprint)\s*\.\s*(?:get|post|put|patch|delete)\s*\("
+    r"|\bres\s*\.\s*(?:status|json|send)\s*\("
+    r"|\b(?:HttpResponse|JsonResponse|JSONResponse|StreamingResponse|APIRouter)\b"
+    r"|\bfrom\s+fastapi\b|\bfrom\s+flask\b",
+    re.I,
+)
+
+
+@register("http_error_response")
+def http_error_response(line: str, match: Any, ctx: Dict) -> bool:
+    """`return str(e)` 는 **HTTP 응답을 만드는 파일**에서만 정보 노출이다.
+
+    KISA-4-01 은 "응답에 오류 상세가 실리는 것"을 본다. CLI 수집기·리포터가 콘솔이나
+    HTML 리포트로 예외를 보여 주는 것은 진단에 필요하고 클라이언트에게 새는 것이 아니다
+    (2026-12-17 5차: 이 룰 228건 중 186건이 HTTP API 파일 한 곳).
+
+    반대로 `console.error(..., req)` 처럼 **요청·응답 객체를 통째로 찍는 줄**은
+    파일 종류와 무관하게 그대로 잡는다(그 줄 자체가 노출이다).
+    """
+    text = match.group(0) if hasattr(match, "group") else line
+    if re.search(r"\breturn\b", text) or text.strip().startswith("except"):
+        return _file_has(ctx, _HTTP_SURFACE.pattern)
+    return True
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉔ 매개변수화된 SQL — ULTRA-GOV-003 (파라미터 쿼리는 주입이 아니다)
+# ══════════════════════════════════════════════════════════════════════════════
+_SQL_PLACEHOLDER = re.compile(r"(?:\?|%s|%d|:\w+|\$\d+)", re.I)
+
+
+@register("param_sql")
+def param_sql(line: str, match: Any, ctx: Dict) -> bool:
+    """`WHERE cve_id=?` 처럼 바인딩 자리를 쓰는 쿼리는 문자열 결합이 아니다.
+
+    2026-12-17 5차 자기탐지: `"SELECT * FROM vex_records WHERE cve_id=? AND project=?"`
+    가 "기록 접근권한 미검증" CRITICAL 로 올라왔다(전부 바인딩, 주입 없음).
+    """
+    text = line                      # `=?(?!…)` 는 `?` 앞에서 끝난다 — 줄 전체를 본다
+    if not _SQL_PLACEHOLDER.search(text):
+        return True
+    # 결합 연산자가 같은 줄에 있으면 여전히 주입 위험이다
+    return bool(re.search(r"(?:\+|\|\||\.format\s*\(|f\"|f')", text))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉕ 로그 개인정보 — KR-GOV-KISA-LOG-PII-001 ("있음/없음" 신고는 로그 노출이 아니다)
+# ══════════════════════════════════════════════════════════════════════════════
+_PRESENCE_ONLY = re.compile(
+    r"\bif\s+[^,\n]*\b(?:password|passwd|token|secret|api_?key|key)\b[^,\n]*\selse\b",
+    re.I,
+)
+
+
+@register("log_pii")
+def log_pii(line: str, match: Any, ctx: Dict) -> bool:
+    """비밀 **값**이 찍히는 줄만 남긴다 — `'있음' if api_key else '없음'` 은 상태 신고다."""
+    return not _PRESENCE_ONLY.search(line)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉖ XML 파서 — ULTRA-FW-004 (표준 라이브러리 ElementTree 는 외부 엔티티를 확장하지 않는다)
+# ══════════════════════════════════════════════════════════════════════════════
+_XML_STDLIB = re.compile(r"(?:from|import)\s+xml\.etree", re.I)
+_XML_UNSAFE = re.compile(r"\b(?:lxml|defusedxml|xml\.dom\.minidom|xml\.sax)", re.I)
+
+
+@register("xml_parser")
+def xml_parser(line: str, match: Any, ctx: Dict) -> bool:
+    """`ET.parse(...)` 가 **표준 라이브러리 ElementTree** 면 XXE 가 아니다(Python 3 기본 동작).
+
+    lxml·minidom·sax 는 엔티티 확장 설정에 따라 위험하므로 그대로 잡는다.
+    """
+    text = "\n".join(_file_lines(ctx))
+    if not _XML_STDLIB.search(text):
+        return True
+    return bool(_XML_UNSAFE.search(text))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉗ 결재 라우트 — ULTRA-GOV-004 (`def approve(` 함수 정의는 CSRF 결재 엔드포인트가 아니다)
+# ══════════════════════════════════════════════════════════════════════════════
+_ROUTE_DECORATOR = re.compile(
+    r"@(?:app|router|bp|blueprint)\.(?:route|post|put|patch)|@(?:PostMapping|RequestMapping)|"
+    r"\b(?:app|router)\s*\.\s*post\s*\(",
+    re.I,
+)
+
+
+@register("approval_route")
+def approval_route(line: str, match: Any, ctx: Dict) -> bool:
+    """`def approve(` 는 앞 5줄에 라우트 선언이 있을 때만 결재 엔드포인트로 본다."""
+    text = (match.group(0) if hasattr(match, "group") else "") or ""
+    if not re.match(r"\s*(?:async\s+)?def\s+(?:approve|reject)", text):
+        return True
+    return any(_ROUTE_DECORATOR.search(ln) for ln in _prev_lines(ctx, 5))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉘ WebSocket Origin — ULTRA-WEB-005 (핸들러가 Origin 을 검사하면 통과)
+# ══════════════════════════════════════════════════════════════════════════════
+_WS_ORIGIN_CHECK = re.compile(
+    r"(?:headers?[^\n]{0,20}origin|\borigin\b\s*(?:==|!=|\bin\b)|allow_origins|allowed_origins|"
+    r"check_origin|origin_ok|ALLOWED_ORIGINS|cswebsocket|Sec-WebSocket-Origin)",
+    re.I,
+)
+
+
+@register("ws_origin")
+def ws_origin(line: str, match: Any, ctx: Dict) -> bool:
+    """핸들러(라우트 선언~ +30줄)에 Origin 검사가 있으면 CWE-346 이 아니다."""
+    lines, idx = _ctx_lines(ctx)
+    if not lines or idx is None:
+        return True
+    window = lines[idx: idx + 30] + _prev_lines(ctx, 6)
+    return not any(_WS_ORIGIN_CHECK.search(ln) for ln in window)
 
 
 def summary() -> Dict[str, List[str]]:

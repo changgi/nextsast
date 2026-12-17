@@ -62,9 +62,9 @@ SHADOW_AI_PATTERNS = [
 ]
 
 MCP_SECURITY_PATTERNS = [
-    (r"allowedTools\s*:\s*\[\s*\".*\*.*\"\s*\]", "MCP 도구 와일드카드 허용", "HIGH"),
+    (r"allowedTools\s*:\s*\[\s*\".*\*.*\"\s*\]", "MCP 도구 와일드카드 허용", "HIGH"),  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
     (r"filesystem.*write|write.*filesystem", "MCP 파일시스템 쓰기 권한", "HIGH"),
-    (r"execute.*command|command.*execute.*mcp", "MCP 명령 실행 권한", "CRITICAL"),
+    (r"execute.*command|command.*execute.*mcp", "MCP 명령 실행 권한", "CRITICAL"),  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
     (r"mcp.*no.?auth|auth.*false.*mcp", "MCP 인증 비활성화", "CRITICAL"),
     (r"MCP_SECRET\s*=\s*[\"'][^\"']{1,20}[\"']", "MCP 시크릿 하드코딩", "CRITICAL"),
 ]

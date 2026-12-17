@@ -51,6 +51,7 @@ for _gates_stream in (_gates_sys.stdout, _gates_sys.stderr):
 
 import argparse
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -108,13 +109,23 @@ def _expand(cmd: str) -> str:
     return cmd.replace("{py}", f'"{sys.executable}"')
 
 
+def _argv(cmd: str) -> list:
+    """명령 문자열 → 인자 목록. 셸을 거치지 않는다(KISA-1-05 · CWE-78).
+
+    사실 표의 명령도 결국 문자열이지만, 스캐너 자신이 `shell=True` 로 명령을 돌리는
+    모습을 남기지 않는다. `{py}` 치환은 그대로 쓰고 여기서만 인자로 나눈다.
+    """
+    import shlex
+    return shlex.split(cmd, posix=(os.name != "nt"))
+
+
 def probe_fact(fact: dict, root: pathlib.Path, measure: bool) -> tuple[str, str] | None:
     """저장소 실물을 다시 재서 (실측값, 근거) 를 돌려준다. 잴 수 없으면 None."""
     slow = fact.get("measure")
     if slow and measure:
         cmd = _expand(slow["command"])
         try:
-            r = subprocess.run(cmd, cwd=str(root), shell=True, capture_output=True, text=True,
+            r = subprocess.run(_argv(cmd), cwd=str(root), capture_output=True, text=True,
                                encoding="utf-8", timeout=int(slow.get("timeout", 600)),
                                errors="replace")
         except subprocess.TimeoutExpired:
@@ -140,7 +151,7 @@ def probe_fact(fact: dict, root: pathlib.Path, measure: bool) -> tuple[str, str]
 
     if kind == "command":
         try:
-            r = subprocess.run(_expand(probe["command"]), cwd=str(root), shell=True, capture_output=True,
+            r = subprocess.run(_argv(_expand(probe["command"])), cwd=str(root), capture_output=True,
                                text=True, encoding="utf-8", timeout=int(probe.get("timeout", 120)),
                                errors="replace")
         except subprocess.TimeoutExpired:

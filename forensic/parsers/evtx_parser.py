@@ -27,7 +27,7 @@ from typing import Dict, Generator, List, Optional, Tuple
 # ══ 유틸 ════════════════════════════════════════════════════════════════════
 
 def _hash(s: str) -> str:
-    return hashlib.md5(s.encode("utf-8", errors="replace")).hexdigest()[:16]
+    return hashlib.sha256(s.encode("utf-8", errors="replace")).hexdigest()[:16]
 
 
 # ══ EVTX 파서 ═════════════════════════════════════════════════════════════════

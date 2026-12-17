@@ -24,6 +24,7 @@ from collections import defaultdict
 
 from rules import rule_set as rule_registry
 from rules import match_filters
+from rules import suppression
 
 
 def active_rules() -> List[Dict]:
@@ -196,6 +197,10 @@ class L1Engine:
         findings = []
         lines = content.splitlines()
         in_tests = is_test_path(filepath)
+        # 주석·docstring 은 실행되지 않는다 — 룰 설명을 적어 둔 줄을 취약 코드로 세지 않는다.
+        non_code = suppression.non_code_lines(content, language)
+        # 파일 머리의 `nextsast:ignore-file` 표시가 있으면 그 룰은 이 파일 전체를 건너뛴다.
+        header_has_file_marker = "nextsast:ignore-file" in "\n".join(lines[:suppression.FILE_MARKER_WINDOW]).lower()
 
         for rule in self.rules_in_effect():
             tier = rule.get("engine_tier", "L1")
@@ -209,6 +214,8 @@ class L1Engine:
             # 룰이 `skip_test_paths` 를 선언하면 테스트·시험 코드는 대상이 아니다
             # (예: KR-GOV-KISA-4-03-ASSERT — 테스트의 assert 는 정상 코드다).
             if in_tests and rule.get("skip_test_paths"):
+                continue
+            if header_has_file_marker and suppression.file_ignores(content, rule["id"]):
                 continue
 
             patterns = rule.get("patterns", {})
@@ -228,10 +235,15 @@ class L1Engine:
                 except re.error:
                     continue
                 for i, line in enumerate(lines, 1):
-                    if i in seen or _is_comment(line, language):
+                    if i in seen or i in non_code or _is_comment(line, language):
                         continue
                     m = compiled.search(line)
                     if m:
+                        # 사람이 남긴 봐주기 표시와, 주석 꼬리 안의 매칭은 finding 이 아니다.
+                        if suppression.line_ignores(line, rule["id"]):
+                            continue
+                        if suppression.match_in_comment(line, m.start(), language):
+                            continue
                         # 정규식이 맞아도 문맥 필터가 '오탐'이라고 하면 버린다.
                         if filters and not match_filters.check(
                                 filters, line, m,
@@ -269,7 +281,8 @@ class L1Engine:
                         seen.add(i)
 
         # Python AST 보강 분석 (assert 남용 — 테스트 코드는 정상 사용이므로 건너뛴다)
-        if language == "python" and not in_tests:
+        if language == "python" and not in_tests and not suppression.file_ignores(
+                content, "KR-GOV-KISA-4-03-ASSERT"):
             findings.extend(self._python_ast(filepath, content, lines))
 
         return findings
@@ -312,6 +325,8 @@ class L1Engine:
         v = Visitor()
         v.visit(tree)
         for (rid, sev, ln, lc, kcode, kcat, owasp, cwes, fix) in v.issues:
+            if ln > 0 and ln <= len(lines) and suppression.line_ignores(lines[ln - 1], "KR-GOV-" + rid):
+                continue
             fid = _make_finding_id(filepath, ln, rid)
             results.append(Finding(
                 finding_id=fid, rule_id="KR-GOV-" + rid, rule_name=rid,

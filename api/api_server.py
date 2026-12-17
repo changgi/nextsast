@@ -33,6 +33,51 @@ from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger("nextsast.api")
 
+
+def _error_detail(exc: BaseException) -> str:
+    """HTTPException 의 `detail` — 참조 ID 만 남긴다(원인은 서버 로그 `ref=`)."""
+    return _api_error(exc)["error_ref"]
+
+
+def _cors_origins() -> List[str]:
+    """CORS 허용 출처 — 환경변수로만 연다(기본은 교차 출처 없음)."""
+    raw = os.getenv("NEXTSAST_ALLOWED_ORIGINS", "")
+    return [o.strip() for o in raw.split(",") if o.strip()]
+
+
+def _ws_origin_ok(websocket: Any) -> bool:
+    """WebSocket 핸드셰이크의 Origin 을 검사한다(교차 사이트 WebSocket 하이재킹 방지).
+
+    Origin 이 없는 호출(같은 출처 페이지·CLI 클라이언트)은 막지 않는다. Origin 이 있는데
+    허용 목록에 없으면 1008(정책 위반)으로 끊는다 — CWE-1385.
+    """
+    try:
+        origin = (websocket.headers.get("origin") or "").strip()
+    except Exception:
+        return True
+    if not origin:
+        return True
+    allowed = _cors_origins()
+    if not allowed:
+        # 허용 목록이 비어 있으면 같은 출처만: Host 와 Origin 의 호스트를 비교한다.
+        host = (getattr(websocket.headers, "get", lambda *_: "")("host") or "").strip()
+        return bool(host) and origin.split("//")[-1].split("/")[0] == host
+    return origin in allowed
+
+
+def _api_error(exc: BaseException, **extra: Any) -> Dict[str, Any]:
+    """예외 상세는 서버 로그에만 남기고, 응답에는 참조 ID 만 돌려준다.
+
+    `return _api_error(e)` 는 파일 경로·SQL·내부 호스트명을 그대로 클라이언트로 보낸다
+    (KISA-4-01 · CWE-209). 2026-12-17 5차 자기탐지에서 이 파일 하나가 186건이었고,
+    6차(4차 정리)에서 응답을 참조 ID 로 바꿀 때 원인 추적은 서버 로그(`ref=`)가 맡는다.
+    """
+    ref = uuid.uuid4().hex[:12]
+    logger.warning("api error ref=%s: %s", ref, exc, exc_info=True)
+    payload: Dict[str, Any] = {"error": "내부 처리 중 오류가 발생했습니다", "error_ref": ref}
+    payload.update(extra)
+    return payload
+
 # ── FastAPI 선택적 임포트 ────────────────────────────────────────────────────
 
 try:
@@ -152,7 +197,7 @@ class ApiKeyAuth:
         raw = os.getenv("NEXTSAST_API_KEY", "")
         self._keys = set(k.strip() for k in raw.split(",") if k.strip())
         if not self._keys:
-            default_key = "dev-" + hashlib.sha1(b"nextsast-dev").hexdigest()[:16]
+            default_key = "dev-" + hashlib.sha256(b"nextsast-dev").hexdigest()[:16]
             self._keys.add(default_key)
             # Dev mode: silent (no log output)
 
@@ -250,9 +295,11 @@ def create_app(
     # CORS
     app.add_middleware(
         CORSMiddleware,
-        allow_origins  = ["*"],
-        allow_methods  = ["*"],
-        allow_headers  = ["*"],
+        # 기본은 교차 출처를 열지 않는다 — API 키가 오가는 자리라 `*` 를 기본값으로 두지 않는다
+        # (KISA-6-01 · CWE-942). 여러 출처를 열려면 NEXTSAST_ALLOWED_ORIGINS="https://a,https://b".
+        allow_origins  = _cors_origins(),
+        allow_methods  = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers  = ["X-API-Key", "Content-Type", "Authorization"],
     )
 
     # ── 인증 헬퍼 ────────────────────────────────────────────────────────────
@@ -414,7 +461,7 @@ def create_app(
             report  = mapper.analyze(job.findings, scan_id=job_id)
             return mapper.to_dict(report)
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e)) from e
+            raise HTTPException(status_code=500, detail=_error_detail(e)) from e
 
     # ── CVE 조회 ──────────────────────────────────────────────────────────────
 
@@ -434,7 +481,7 @@ def create_app(
         except HTTPException:
             raise
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e)) from e
+            raise HTTPException(status_code=500, detail=_error_detail(e)) from e
 
     @app.get("/api/v1/cve/search", tags=["CVE"])
     async def search_cve(
@@ -454,7 +501,7 @@ def create_app(
             db.close()
             return {"query": q, "count": len(rows), "results": rows}
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e)) from e
+            raise HTTPException(status_code=500, detail=_error_detail(e)) from e
 
     # ── KISA 경보단계 ─────────────────────────────────────────────────────────
 
@@ -477,7 +524,7 @@ def create_app(
                 "timestamp":     datetime.now(timezone.utc).isoformat(),
             }
         except Exception as e:
-            return {"alert_level": "정상", "error": str(e)}
+            return _api_error(e, alert_level="정상")
 
     @app.get("/api/v1/kisa/notices", tags=["KISA"])
     async def kisa_notices(
@@ -495,7 +542,7 @@ def create_app(
             kdb.close()
             return {"total": len(notices), "notices": notices}
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e)) from e
+            raise HTTPException(status_code=500, detail=_error_detail(e)) from e
 
     # ── ISMS-P 준수율 ─────────────────────────────────────────────────────────
 
@@ -516,7 +563,7 @@ def create_app(
             report = mapper.analyze(findings, scan_id=job_id or "latest")
             return mapper.to_dict(report)
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e)) from e
+            raise HTTPException(status_code=500, detail=_error_detail(e)) from e
 
     # ── CI/CD 생성 ────────────────────────────────────────────────────────────
 
@@ -552,9 +599,9 @@ def create_app(
                     "content":  content,
                 }
         except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e)) from e
+            raise HTTPException(status_code=400, detail=_error_detail(e)) from e
         except Exception as e:
-            raise HTTPException(status_code=500, detail=str(e)) from e
+            raise HTTPException(status_code=500, detail=_error_detail(e)) from e
 
     # ── 잡 목록 ───────────────────────────────────────────────────────────────
 
@@ -612,7 +659,7 @@ def create_app(
                 "engine": "ultra-rules-v7",
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     # ── v7.0: 정부기관 인텔리전스 엔드포인트 ────────────────────────────────
     @app.get("/api/v1/intel/kr-gov/stats", tags=["Intelligence-v7"])
@@ -632,7 +679,7 @@ def create_app(
                 "precedents_count": len(KR_COURT_PRECEDENTS),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/intel/kr-gov/collect", tags=["Intelligence-v7"])
     async def kr_gov_collect(request: dict = None):
@@ -646,7 +693,7 @@ def create_app(
             result = collector.collect_all(agencies=agencies, priority_max=priority)
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/kr-gov/decisions", tags=["Intelligence-v7"])
     async def kr_gov_decisions(days: int = 30):
@@ -657,7 +704,7 @@ def create_app(
             decisions = collector.get_recent_decisions(days=days)
             return {"total": len(decisions), "decisions": decisions}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/kr-gov/laws/{law_name}", tags=["Intelligence-v7"])
     async def get_law_info(law_name: str):
@@ -670,7 +717,7 @@ def create_app(
                 return law
             return {"error": f"법령 없음: {law_name}"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/kr-gov/precedents/{pattern}", tags=["Intelligence-v7"])
     async def get_precedents(pattern: str):
@@ -681,7 +728,7 @@ def create_app(
             prec = collector.get_related_precedents(pattern)
             return {"pattern": pattern, "total": len(prec), "precedents": prec}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     # ── v7.0: 글로벌 취약점 인텔리전스 엔드포인트 ────────────────────────────
     @app.get("/api/v1/intel/global/stats", tags=["Intelligence-v7"])
@@ -699,7 +746,7 @@ def create_app(
                           for f in GLOBAL_FEEDS],
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/intel/global/collect", tags=["Intelligence-v7"])
     async def global_collect(request: dict = None):
@@ -713,7 +760,7 @@ def create_app(
             result = collector.collect_all(countries=countries, priority_max=priority)
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/global/cve/{cve_id}", tags=["Intelligence-v7"])
     async def global_cve_search(cve_id: str):
@@ -724,7 +771,7 @@ def create_app(
             items = collector.search_cve(cve_id)
             return {"cve_id": cve_id, "total": len(items), "items": items}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/global/exploited", tags=["Intelligence-v7"])
     async def global_exploited(days: int = 30):
@@ -735,7 +782,7 @@ def create_app(
             items = collector.get_exploited(days=days)
             return {"total": len(items), "days": days, "exploited": items}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     # ── v7.0: KISA v2 엔드포인트 ─────────────────────────────────────────────
     @app.get("/api/v1/intel/kisa/stats", tags=["Intelligence-v7"])
@@ -757,7 +804,7 @@ def create_app(
                              for c in KISA_RSS_CHANNELS],
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/kisa/alert", tags=["Intelligence-v7"])
     async def kisa_alert_level():
@@ -772,7 +819,7 @@ def create_app(
                 "kr_risk_formula": "KR_RiskScore = RiskScore × AlertBoost + KR_Impact × 0.20",
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/kisa/recent", tags=["Intelligence-v7"])
     async def kisa_recent(days: int = 7, category: str = None):
@@ -783,7 +830,7 @@ def create_app(
             items = collector.get_recent(days=days, category=category)
             return {"total": len(items), "days": days, "items": items}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     # ── v7.0: 도구 현황 엔드포인트 ───────────────────────────────────────────
     @app.get("/api/v1/tools/status", tags=["Tools-v7"])
@@ -794,7 +841,7 @@ def create_app(
             reg = ToolRegistry()
             return reg.summary()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/tools/install-guide", tags=["Tools-v7"])
     async def tools_install_guide():
@@ -804,7 +851,7 @@ def create_app(
             reg = ToolRegistry()
             return {"guide": reg.install_guide()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1: 포렌식 수집 엔드포인트 ────────────────────────────────────────
@@ -816,7 +863,7 @@ def create_app(
             eng = ForensicEngine(base_dir="./forensic_data")
             return eng.stats()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/forensic/collect", tags=["Forensic-v7"])
     async def forensic_collect(request: dict = None):
@@ -830,7 +877,7 @@ def create_app(
             result = eng.collect_all(incremental=incremental, collectors=collectors)
             return {k: v for k, v in result.items() if k != "results"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/critical", tags=["Forensic-v7"])
     async def forensic_critical(hours: int = 24):
@@ -840,7 +887,7 @@ def create_app(
             eng = ForensicEngine(base_dir="./forensic_data")
             return eng.get_all_critical(hours=hours)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/os/findings", tags=["Forensic-v7"])
     async def forensic_os_findings(severity: str = None, hours: int = 24):
@@ -850,7 +897,7 @@ def create_app(
             c = OSLogCollector(db_path="./forensic_data/forensic_os.db")
             return {"findings": c.get_findings(severity=severity, hours=hours)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/browser/suspicious", tags=["Forensic-v7"])
     async def forensic_browser_suspicious(min_severity: str = "HIGH"):
@@ -865,7 +912,7 @@ def create_app(
                 "stats":    c.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/solution/findings", tags=["Forensic-v7"])
     async def forensic_solution_findings(hours: int = 24,
@@ -881,7 +928,7 @@ def create_app(
                 "stats": c.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/solution/catalog", tags=["Forensic-v7"])
     async def forensic_solution_catalog():
@@ -897,7 +944,7 @@ def create_app(
                 ]
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/forensic/schedule/start", tags=["Forensic-v7"])
     async def forensic_schedule_start(request: dict = None):
@@ -913,7 +960,7 @@ def create_app(
             scheduler.start(daemon=True)
             return {"status": "started", "intervals": scheduler.intervals}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/schedule/stats", tags=["Forensic-v7"])
     async def forensic_schedule_stats():
@@ -923,7 +970,7 @@ def create_app(
             s = ForensicScheduler(base_dir="./forensic_data")
             return s.stats()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     @app.get("/api/v1/forensic/timeline", tags=["Forensic-v7"])
@@ -935,7 +982,7 @@ def create_app(
             result = eng.get_timeline(hours=hours)
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/forensic/timeline/report", tags=["Forensic-v7"])
     async def forensic_timeline_report():
@@ -947,7 +994,7 @@ def create_app(
             result = eng.get_timeline(output_path=out)
             return {"report_path": out, **result}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/analysis/advanced", tags=["Forensic-v7"])
     async def forensic_advanced_analysis():
@@ -957,7 +1004,7 @@ def create_app(
             eng = ForensicEngine(base_dir="./forensic_data")
             return eng.run_advanced_analysis()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/analysis/brute-force", tags=["Forensic-v7"])
     async def forensic_brute_force(threshold: int = 10):
@@ -967,7 +1014,7 @@ def create_app(
             a = LogPatternAnalyzer(base_dir="./forensic_data")
             return {"results": a.detect_brute_force(threshold=threshold)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/analysis/exfiltration", tags=["Forensic-v7"])
     async def forensic_exfiltration():
@@ -977,7 +1024,7 @@ def create_app(
             a = LogPatternAnalyzer(base_dir="./forensic_data")
             return {"results": a.detect_data_exfiltration()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     @app.get("/api/v1/forensic/export/sarif", tags=["Forensic-v7"])
@@ -997,7 +1044,7 @@ def create_app(
             os.unlink(tmp)
             return sarif
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/forensic/notify", tags=["Forensic-v7"])
     async def forensic_notify(request: dict = None):
@@ -1013,7 +1060,7 @@ def create_app(
             result = nr.notify(findings, source="NextSAST-API")
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/forensic/evidence-report", tags=["Forensic-v7"])
     async def forensic_evidence_report(request: dict = None):
@@ -1036,7 +1083,7 @@ def create_app(
             with open(path) as f:
                 return json.load(f)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     @app.post("/api/v1/forensic/epss/prioritize", tags=["Forensic-v7"])
@@ -1058,7 +1105,7 @@ def create_app(
                 "stats": scorer.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/epss/stats", tags=["Forensic-v7"])
     async def forensic_epss_stats():
@@ -1068,7 +1115,7 @@ def create_app(
             scorer = EPSSScorer()
             return scorer.stats()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/forensic/tickets/create", tags=["Forensic-v7"])
     async def forensic_tickets_create(request: dict = None):
@@ -1082,7 +1129,7 @@ def create_app(
             tc = TicketCreator(config=request.get("config",{"dry_run":True}))
             return tc.create_tickets(findings, max_tickets=10)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 스캔 비교 엔드포인트 ───────────────────────────────────────────
@@ -1106,7 +1153,7 @@ def create_app(
                 result["report_path"] = out
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/scan/trend/{project}", tags=["Scan"])
     async def scan_trend(project: str = "default"):
@@ -1116,7 +1163,7 @@ def create_app(
             cmp = ScanComparator()
             return {"trend": cmp.get_trend(project), "stats": cmp.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     # ── v7.1 커스텀 룰 엔드포인트 ───────────────────────────────────────────
     @app.post("/api/v1/rules/custom", tags=["Rules-v7"])
@@ -1129,7 +1176,7 @@ def create_app(
             mgr = CustomRuleManager()
             return mgr.add_rule(request)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/rules/custom", tags=["Rules-v7"])
     async def custom_rule_list(org: str = None, enabled_only: bool = False):
@@ -1139,7 +1186,7 @@ def create_app(
             mgr = CustomRuleManager()
             return {"rules": mgr.list_rules(org, enabled_only), "stats": mgr.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/rules/custom/{rule_id}/test", tags=["Rules-v7"])
     async def custom_rule_test(rule_id: str, request: dict = None):
@@ -1152,7 +1199,7 @@ def create_app(
                                   request.get("code",""),
                                   request.get("language","python"))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.delete("/api/v1/rules/custom/{rule_id}", tags=["Rules-v7"])
     async def custom_rule_delete(rule_id: str):
@@ -1163,7 +1210,7 @@ def create_app(
             ok = mgr.delete_rule(rule_id)
             return {"ok": ok, "rule_id": rule_id}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/rules/stats", tags=["Rules-v7"])
     async def rules_stats_all():
@@ -1179,7 +1226,7 @@ def create_app(
                 "total": len(ALL_ULTRA_RULES) + custom_stats.get("enabled",0),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 프로젝트·스케줄 엔드포인트 ────────────────────────────────────
@@ -1195,7 +1242,7 @@ def create_app(
                 request.get("contact",""), request.get("plan","standard"),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/projects", tags=["Projects"])
     async def create_project(request: dict = None):
@@ -1209,7 +1256,7 @@ def create_app(
                 request.pop("name",""), **request,
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/projects", tags=["Projects"])
     async def list_projects(org_id: str = None):
@@ -1219,7 +1266,7 @@ def create_app(
             pm = ProjectManager()
             return {"projects": pm.list_projects(org_id), "stats": pm.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/projects/{project_id}/history", tags=["Projects"])
     async def project_scan_history(project_id: str, limit: int = 20):
@@ -1229,7 +1276,7 @@ def create_app(
             pm = ProjectManager()
             return {"history": pm.get_scan_history(project_id, limit)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/projects/dashboard", tags=["Projects"])
     async def projects_dashboard():
@@ -1239,7 +1286,7 @@ def create_app(
             pm = ProjectManager()
             return pm.get_dashboard()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     # ── v7.1 위협 헌팅 엔드포인트 ──────────────────────────────────────────
     @app.post("/api/v1/hunt/run", tags=["ThreatHunt"])
@@ -1253,7 +1300,7 @@ def create_app(
             min_sev = request.get("min_severity","HIGH")
             return lib.run_all(tactics=tactics, min_severity=min_sev)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/hunt/queries", tags=["ThreatHunt"])
     async def hunt_list_queries():
@@ -1263,7 +1310,7 @@ def create_app(
             lib = ThreatHuntLibrary(base_dir="./forensic_data")
             return {"queries": lib.list_queries(), "stats": lib.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/hunt/queries/{query_id}", tags=["ThreatHunt"])
     async def hunt_run_query(query_id: str):
@@ -1276,7 +1323,7 @@ def create_app(
                 return {"error": f"쿼리 없음: {query_id}"}
             return r
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/hunt/queries/custom", tags=["ThreatHunt"])
     async def hunt_add_custom_query(request: dict = None):
@@ -1288,7 +1335,7 @@ def create_app(
             lib = ThreatHuntLibrary(base_dir="./forensic_data")
             return lib.add_custom_query(request)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/hunt/history", tags=["ThreatHunt"])
     async def hunt_history(limit: int = 50):
@@ -1298,7 +1345,7 @@ def create_app(
             lib = ThreatHuntLibrary(base_dir="./forensic_data")
             return {"history": lib.get_history(limit)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 패치 제안 엔드포인트 ─────────────────────────────────────────
@@ -1313,7 +1360,7 @@ def create_app(
             language = request.get("language")
             return advisor.get_advice(finding, language)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/remediation/plan", tags=["Remediation"])
     async def remediation_plan(request: dict = None):
@@ -1325,7 +1372,7 @@ def create_app(
             findings = request.get("findings",[])
             return advisor.build_remediation_plan(findings)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/remediation/pr", tags=["Remediation"])
     async def remediation_create_pr(request: dict = None):
@@ -1342,7 +1389,7 @@ def create_app(
                 title=request.get("title"),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/remediation/rules", tags=["Remediation"])
     async def remediation_rules():
@@ -1360,7 +1407,7 @@ def create_app(
                 ],
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 패치 제안 엔드포인트 ───────────────────────────────────────────
@@ -1375,7 +1422,7 @@ def create_app(
             plan = advisor.build_remediation_plan(findings)
             return plan
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/remediation/pr", tags=["Remediation"])
     async def remediation_create_pr_v2(request: dict = None):
@@ -1388,7 +1435,7 @@ def create_app(
             findings = request.get("findings", [])
             return advisor.create_remediation_pr(findings)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/remediation/report", tags=["Remediation"])
     async def remediation_report(request: dict = None):
@@ -1405,7 +1452,7 @@ def create_app(
             with open(out, encoding="utf-8") as f:
                 return {"report": f.read()[:10000], "path": out}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 사용자 데이터 수집 엔드포인트 ──────────────────────────────────
@@ -1423,7 +1470,7 @@ def create_app(
             result = uc.collect_all(incremental=incremental)
             return {k: v for k, v in result.items() if k != "results"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/userdata/sensitive", tags=["Forensic-v7"])
     async def userdata_sensitive(min_severity: str = "HIGH", limit: int = 100):
@@ -1433,7 +1480,7 @@ def create_app(
             uc = UserdataCollector(db_path="./forensic_data/forensic_userdata.db")
             return {"findings": uc.get_sensitive_findings(min_severity, limit)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/userdata/stats", tags=["Forensic-v7"])
     async def userdata_stats():
@@ -1443,7 +1490,7 @@ def create_app(
             uc = UserdataCollector(db_path="./forensic_data/forensic_userdata.db")
             return uc.stats()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/forensic/userdata/paths", tags=["Forensic-v7"])
     async def userdata_paths():
@@ -1460,7 +1507,7 @@ def create_app(
                 "paths": {k: {"desc":v.get("desc",""),"priority":v.get("priority",3),"exists":__import__("os").path.exists(v.get("base",""))} for k,v in path_map.items()},
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 국제기관 취약점 피드 ───────────────────────────────────────────
@@ -1477,7 +1524,7 @@ def create_app(
             )
             return r
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/agencies/catalog", tags=["Intel-v7"])
     async def intl_catalog():
@@ -1494,7 +1541,7 @@ def create_app(
                 ],
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/agencies/critical", tags=["Intel-v7"])
     async def intl_critical(hours: int = 24, country: str = None):
@@ -1508,7 +1555,7 @@ def create_app(
                 "stats":    coll.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/kev/recent", tags=["Intel-v7"])
     async def intl_kev_recent(days: int = 30):
@@ -1518,7 +1565,7 @@ def create_app(
             coll = IntlAgencyCollector()
             return {"kev_items": coll.get_kev_by_date(days)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/intel/search/{cve_id}", tags=["Intel-v7"])
     async def intl_search_cve(cve_id: str):
@@ -1528,7 +1575,7 @@ def create_app(
             coll = IntlAgencyCollector()
             return {"results": coll.search_cve(cve_id)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/updater/start", tags=["Intel-v7"])
     async def updater_start(request: dict = None):
@@ -1540,7 +1587,7 @@ def create_app(
             updater.start(daemon=True)
             return {"status":"started","schedule":updater.stats()["schedule"]}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/updater/stats", tags=["Intel-v7"])
     async def updater_stats():
@@ -1550,7 +1597,7 @@ def create_app(
             updater = ContinuousUpdater()
             return updater.stats()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/updater/run-once", tags=["Intel-v7"])
     async def updater_run_once(request: dict = None):
@@ -1561,7 +1608,7 @@ def create_app(
             updater = ContinuousUpdater()
             return updater.run_once(priority_max=request.get("priority_max",2))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 VirusTotal 엔드포인트 ──────────────────────────────────────────
@@ -1582,7 +1629,7 @@ def create_app(
                 scan_downloads=request.get("scan_downloads", True),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/vt/file", tags=["VirusTotal"])
     async def vt_check_file(request: dict = None):
@@ -1598,7 +1645,7 @@ def create_app(
                 sha256=request.get("sha256"),
             ) or {"error": "결과 없음"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/vt/url", tags=["VirusTotal"])
     async def vt_check_url(request: dict = None):
@@ -1611,7 +1658,7 @@ def create_app(
                 api_key=request.get("api_key") or os.environ.get("VT_API_KEY",""))
             return vt.check_url(request.get("url","")) or {"error": "결과 없음"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/vt/ip", tags=["VirusTotal"])
     async def vt_check_ip(request: dict = None):
@@ -1624,7 +1671,7 @@ def create_app(
                 api_key=request.get("api_key") or os.environ.get("VT_API_KEY",""))
             return vt.check_ip(request.get("ip","")) or {"error": "결과 없음"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/vt/processes", tags=["VirusTotal"])
     async def vt_scan_processes():
@@ -1639,7 +1686,7 @@ def create_app(
             return {"processes": vt.scan_running_processes(max_procs=50),
                     "stats": vt.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/vt/upload", tags=["VirusTotal"])
     async def vt_upload_file(request: dict = None):
@@ -1652,7 +1699,7 @@ def create_app(
                 api_key=request.get("api_key") or os.environ.get("VT_API_KEY",""))
             return vt.upload_file(request.get("file_path",""))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/vt/malicious", tags=["VirusTotal"])
     async def vt_malicious(min_detected: int = 1):
@@ -1663,7 +1710,7 @@ def create_app(
             return {"malicious": vt.get_malicious_files(min_detected),
                     "stats": vt.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/vt/stats", tags=["VirusTotal"])
     async def vt_stats():
@@ -1673,7 +1720,7 @@ def create_app(
             vt = VirusTotalScanner(db_path="./forensic_data/vt_cache.db")
             return vt.stats()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/vt/domain", tags=["VirusTotal"])
     async def vt_check_domain(request: dict = None):
@@ -1686,7 +1733,7 @@ def create_app(
                 api_key=request.get("api_key") or os.environ.get("VT_API_KEY",""))
             return vt.check_domain(request.get("domain",""))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     @app.get("/api/v1/vt/sarif", tags=["VirusTotal"])
@@ -1699,7 +1746,7 @@ def create_app(
             malicious = vt.get_malicious_files(min_detected=1)
             return build_vt_sarif(malicious)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/vt/process-explorer", tags=["VirusTotal"])
     async def vt_process_explorer():
@@ -1723,7 +1770,7 @@ def create_app(
                 ) if not stats.get("api_configured") else None,
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 SysmonGuard (Sysinternals+) ────────────────────────────────────
@@ -1746,7 +1793,7 @@ def create_app(
                 scan_permissions = request.get("scan_permissions", True),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/processes", tags=["SysmonGuard"])
     async def sysmon_processes(check_vt: bool = False):
@@ -1760,7 +1807,7 @@ def create_app(
             return {"total": len(procs), "suspicious": len(suspicious),
                     "processes": procs, "critical_procs": suspicious}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/network", tags=["SysmonGuard"])
     async def sysmon_network():
@@ -1773,7 +1820,7 @@ def create_app(
             return {"total": len(nets), "suspicious": len(suspicious),
                     "connections": nets}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/autoruns", tags=["SysmonGuard"])
     async def sysmon_autoruns():
@@ -1786,7 +1833,7 @@ def create_app(
             return {"total": len(runs), "suspicious": len(suspicious),
                     "autoruns": runs}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/sysmon/sigcheck", tags=["SysmonGuard"])
     async def sysmon_sigcheck(request: dict = None):
@@ -1798,7 +1845,7 @@ def create_app(
             paths = request.get("paths", [])
             return {"results": col.check_signatures(paths)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/permissions", tags=["SysmonGuard"])
     async def sysmon_permissions():
@@ -1811,7 +1858,7 @@ def create_app(
             return {"total": len(perms), "suspicious": len(suspicious),
                     "permissions": perms}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/handles", tags=["SysmonGuard"])
     async def sysmon_handles(pid: int = None):
@@ -1824,7 +1871,7 @@ def create_app(
             return {"total": len(handles), "suspicious": len(suspicious),
                     "handles": handles}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/stats", tags=["SysmonGuard"])
     async def sysmon_stats():
@@ -1842,7 +1889,7 @@ def create_app(
                 "suspicious_pattern_categories": len(SUSPICIOUS_PATTERNS),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/os-tools", tags=["SysmonGuard"])
     async def sysmon_os_tools():
@@ -1899,7 +1946,7 @@ def create_app(
                 return ma.analyze_process_memory(int(request["pid"]))
             return ma.scan_all_processes(max_procs=request.get("max_procs",10))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/memory/overview", tags=["SysmonGuard"])
     async def sysmon_memory_overview():
@@ -1909,7 +1956,7 @@ def create_app(
             ma = MemoryAnalyzer()
             return ma.get_memory_overview()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/sysmon/rootkit", tags=["SysmonGuard"])
     async def sysmon_rootkit_scan():
@@ -1919,7 +1966,7 @@ def create_app(
             rd = RootkitDetector()
             return rd.scan()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/files/audit", tags=["SysmonGuard"])
     async def sysmon_file_audit():
@@ -1933,7 +1980,7 @@ def create_app(
                 platform.system().lower(), [])
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/files/events", tags=["SysmonGuard"])
     async def sysmon_file_events(hours: int = 1, severity: str = None):
@@ -1946,7 +1993,7 @@ def create_app(
                 "stats":  fw.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── v7.1 SIGMA + Sysmon + osquery ───────────────────────────────────────
@@ -1960,7 +2007,7 @@ def create_app(
             return eng.run_all_rules(hours=request.get("hours",24),
                                       min_severity=request.get("min_severity","medium"))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sigma/rules", tags=["SIGMA"])
     async def sigma_list_rules():
@@ -1979,7 +2026,7 @@ def create_app(
                 "sigma_ref":    "https://github.com/SigmaHQ/sigma",
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/sigma/rules/custom", tags=["SIGMA"])
     async def sigma_add_custom(request: dict = None):
@@ -1991,7 +2038,7 @@ def create_app(
             eng = SigmaEngine(base_dir="./forensic_data")
             return eng.add_custom_rule(request)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sigma/hits", tags=["SIGMA"])
     async def sigma_recent_hits(hours: int = 24, severity: str = None):
@@ -2004,7 +2051,7 @@ def create_app(
                 "stats": eng.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/sysmon/parse", tags=["Sysmon"])
     async def sysmon_parse_xml(request: dict = None):
@@ -2018,7 +2065,7 @@ def create_app(
                 return parser.parse_file(xml_path)
             return parser.collect_live()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sysmon/events", tags=["Sysmon"])
     async def sysmon_get_events(hours: int = 24, event_id: int = None):
@@ -2033,7 +2080,7 @@ def create_app(
                     "stats": parser.stats(),
                     "event_map": SYSMON_EVENT_MAP}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/osquery/run", tags=["osquery"])
     async def osquery_run_security():
@@ -2051,7 +2098,7 @@ def create_app(
                 }
             return adapter.run_security_queries()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/osquery/queries", tags=["osquery"])
     async def osquery_list_queries():
@@ -2068,7 +2115,7 @@ def create_app(
                 "osquery_docs": "https://osquery.io/schema/",
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── 통합 SARIF 리포터 ────────────────────────────────────────────────────
@@ -2088,7 +2135,7 @@ def create_app(
             )
             return sarif
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/sarif/schema", tags=["Reports"])
     async def sarif_schema_info():
@@ -2121,7 +2168,7 @@ def create_app(
             orch = AgentOrchestrator()
             return orch.status()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/agents/run", tags=["Agents"])
     async def agents_run_all(request: dict = None):
@@ -2143,7 +2190,7 @@ def create_app(
                 parallel     = request.get("parallel",True),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/agents/catalog", tags=["Agents"])
     async def agents_catalog():
@@ -2159,7 +2206,7 @@ def create_app(
                 "groups":     list(set(v["group"] for v in AGENT_CATALOG.values())),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     @app.post("/api/v1/forensic/legal-evidence", tags=["Forensic"])
@@ -2177,7 +2224,7 @@ def create_app(
             )
             return {"report_path": out, "generated": True}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/remediation/incident-plan", tags=["Remediation"])
     async def remediation_incident_plan(request: dict = None):
@@ -2192,7 +2239,7 @@ def create_app(
                 sigma_result  = request.get("sigma_result"),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/remediation/threat-advice/{threat_type}", tags=["Remediation"])
     async def remediation_threat_advice(threat_type: str):
@@ -2202,7 +2249,7 @@ def create_app(
             advisor = RemediationAdvisor()
             return advisor.get_threat_advice(threat_type)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── WebSocket 실시간 이벤트 스트리밍 ────────────────────────────────────
@@ -2214,6 +2261,9 @@ def create_app(
         def __init__(self):
             self.active: list = []
         async def connect(self, ws: WebSocket):
+            if not _ws_origin_ok(ws):
+                await ws.close(code=1008)      # 정책 위반 — 교차 출처 핸드셰이크 거부
+                raise RuntimeError("websocket origin 거부")
             await ws.accept()
             self.active.append(ws)
         def disconnect(self, ws: WebSocket):
@@ -2234,6 +2284,9 @@ def create_app(
     @app.websocket("/ws/events")
     async def ws_events(websocket: WebSocket):
         """실시간 포렌식·Sysmon·VT·SIGMA 이벤트 스트리밍"""
+        if not _ws_origin_ok(websocket):
+            await websocket.close(code=1008)   # 교차 출처 핸드셰이크 거부(CWE-1385)
+            return
         await _ws_manager.connect(websocket)
         try:
             while True:
@@ -2286,7 +2339,8 @@ body{background:#05080f;color:#e2e8f0;font-family:monospace;padding:20px}
 <script>
 const log = document.getElementById('log');
 const status = document.getElementById('status');
-const ws = new WebSocket(`ws://${location.host}/ws/events`);
+const wsProto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+const ws = new WebSocket(`${wsProto}//${location.host}/ws/events`);
 ws.onopen = () => {
   status.textContent = '● 연결됨';
   status.style.background = 'rgba(0,255,136,.1)';
@@ -2326,7 +2380,7 @@ ws.onclose = () => {
                 "stats":    gen.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/patch/rules", tags=["Remediation"])
     async def patch_rules():
@@ -2343,7 +2397,7 @@ ws.onclose = () => {
                 } for k,v in PATCH_DB.items()],
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/tickets/vt", tags=["Tickets"])
     async def ticket_vt(request: dict = None):
@@ -2357,7 +2411,7 @@ ws.onclose = () => {
                 project=request.get("project"),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/tickets/sigma", tags=["Tickets"])
     async def ticket_sigma(request: dict = None):
@@ -2371,7 +2425,7 @@ ws.onclose = () => {
                 project=request.get("project"),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── ISMS-P 2023 통제 매핑 ────────────────────────────────────────────────
@@ -2383,7 +2437,7 @@ ws.onclose = () => {
             from compliance.isms_mapper import map_findings_to_isms
             return map_findings_to_isms(request.get("findings",[]))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/isms/controls", tags=["Compliance"])
     async def isms_list_controls(category: str = None):
@@ -2404,7 +2458,7 @@ ws.onclose = () => {
                 "controls":   {k:v for k,v in list(controls.items())[:50]},
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/benchmark/health", tags=["System"])
     async def system_benchmark():
@@ -2427,7 +2481,7 @@ ws.onclose = () => {
                     "count":   len(val) if val else 0,
                 }
             except Exception as e:
-                metrics[mod] = {"error": str(e)[:50]}
+                metrics[mod] = _api_error(e)
         return {"metrics": metrics, "platform": __import__("platform").system()}
 
 
@@ -2457,7 +2511,7 @@ ws.onclose = () => {
                 },
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/apt/scan", tags=["APT Intel"])
     async def apt_scan_iocs(request: dict = None):
@@ -2472,7 +2526,7 @@ ws.onclose = () => {
             )
             return {"hits": hits, "count": len(hits), "stats": intel.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/apt/techniques/{group}", tags=["APT Intel"])
     async def apt_techniques(group: str):
@@ -2486,7 +2540,7 @@ ws.onclose = () => {
                 "techniques": intel.get_techniques_for_group(group),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/system/migrate", tags=["System"])
     async def system_migrate(request: dict = None):
@@ -2502,7 +2556,7 @@ ws.onclose = () => {
                 m.run_migration(base)
             return {"output": buf.getvalue(), "status":"ok"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── VEX CycloneDX ──────────────────────────────────────────────────────────
@@ -2518,7 +2572,7 @@ ws.onclose = () => {
                 product_ver  = request.get("product_version","1.0.0"),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/hunt/kr-apt", tags=["Threat Hunt"])
     async def hunt_kr_apt():
@@ -2533,7 +2587,7 @@ ws.onclose = () => {
                 "groups": ["kimsuky","lazarus","apt37","andariel","apt10"],
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/hunt/stats", tags=["Threat Hunt"])
     async def hunt_stats():
@@ -2549,7 +2603,7 @@ ws.onclose = () => {
                 "by_severity": dict(sev),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ══ OmniCVE Fusion Engine ═════════════════════════════════════════════════
@@ -2570,7 +2624,7 @@ ws.onclose = () => {
                 "stats": fusion.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/omnicve/cve/{cve_id}", tags=["OmniCVE"])
     async def omnicve_get_cve(cve_id: str):
@@ -2583,7 +2637,7 @@ ws.onclose = () => {
                 return {"error": f"{cve_id} 없음"}
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/omnicve/cwe/top25", tags=["OmniCVE"])
     async def omnicve_cwe_top25():
@@ -2612,7 +2666,7 @@ ws.onclose = () => {
             }
         except Exception as e:
             import traceback
-            return {"error": str(e), "trace": traceback.format_exc()[-200:]}
+            return _api_error(e)
 
 
     @app.get("/api/v1/omnicve/cwe/{cwe_id}", tags=["OmniCVE"])
@@ -2623,7 +2677,7 @@ ws.onclose = () => {
             fusion = OmniCVEFusion()
             return fusion.get_cwe_info(cwe_id) or {"error": f"{cwe_id} 없음"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/omnicve/owasp/top10", tags=["OmniCVE"])
     async def omnicve_owasp_top10():
@@ -2637,7 +2691,7 @@ ws.onclose = () => {
                 "items":  [{"id":k,**v} for k,v in OWASP_TOP10_2021.items()],
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/omnicve/kev/fetch", tags=["OmniCVE"])
     async def omnicve_fetch_kev():
@@ -2648,7 +2702,7 @@ ws.onclose = () => {
             results = fusion.fetch_kev()
             return {"fetched": len(results), "source": "CISA KEV"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/omnicve/knvd/fetch", tags=["OmniCVE"])
     async def omnicve_fetch_knvd():
@@ -2659,7 +2713,7 @@ ws.onclose = () => {
             results = fusion.fetch_knvd_recent()
             return {"fetched": len(results), "source": "KISA KNVD"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/omnicve/qrs/calculate", tags=["OmniCVE"])
     async def omnicve_qrs_calculate(request: dict = None):
@@ -2677,7 +2731,7 @@ ws.onclose = () => {
                 sightings=request.get("sightings",0),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/omnicve/enrich", tags=["OmniCVE"])
     async def omnicve_enrich_findings(request: dict = None):
@@ -2700,7 +2754,7 @@ ws.onclose = () => {
                 },
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/omnicve/stats", tags=["OmniCVE"])
     async def omnicve_stats():
@@ -2719,7 +2773,7 @@ ws.onclose = () => {
                 },
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     # ── Snyk-style 보고서 ────────────────────────────────────────────────────
     @app.post("/api/v1/reports/snyk", tags=["Reports"])
@@ -2739,7 +2793,7 @@ ws.onclose = () => {
             return {"html_size": len(html), "generated": True,
                     "preview": html[:500]}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── OSV.dev + CVEDetails + AssetRisk + AI Guardian ──────────────────────
@@ -2762,7 +2816,7 @@ ws.onclose = () => {
                 "url":     f"https://osv.dev/",
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/cvedetails/products", tags=["OmniCVE"])
     async def cvedetails_products():
@@ -2775,7 +2829,7 @@ ws.onclose = () => {
                 "products":    {k:{"kr_relevance":v["kr"]} for k,v in MAJOR_PRODUCTS.items()},
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/cvedetails/fetch/{product}", tags=["OmniCVE"])
     async def cvedetails_fetch(product: str):
@@ -2787,7 +2841,7 @@ ws.onclose = () => {
             adapter = CVEDetailsAdapter()
             return {"product": product, "results": adapter.fetch_product(product)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/ai/explain", tags=["AI Guardian"])
     async def ai_explain_vulnerability(request: dict = None):
@@ -2805,7 +2859,7 @@ ws.onclose = () => {
                 }
             return guardian.explain_vulnerability(request.get("finding",{}))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/ai/team-report", tags=["AI Guardian"])
     async def ai_team_report(request: dict = None):
@@ -2822,7 +2876,7 @@ ws.onclose = () => {
                 "available": guardian.is_available(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/assets/dashboard", tags=["Asset Risk"])
     async def asset_dashboard():
@@ -2832,7 +2886,7 @@ ws.onclose = () => {
             mgr = AssetRiskManager()
             return mgr.get_risk_dashboard()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/assets/register", tags=["Asset Risk"])
     async def asset_register(request: dict = None):
@@ -2844,7 +2898,7 @@ ws.onclose = () => {
             asset_id = mgr.register_asset(request)
             return {"asset_id": asset_id, "registered": True}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/assets/{asset_id}/vulns", tags=["Asset Risk"])
     async def asset_map_vulns(asset_id: str, request: dict = None):
@@ -2856,7 +2910,7 @@ ws.onclose = () => {
             mgr.map_findings_to_assets(request.get("findings",[]), asset_id)
             return {"mapped": True, "asset_id": asset_id}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/assets/remediation", tags=["Asset Risk"])
     async def asset_remediation_queue():
@@ -2866,7 +2920,7 @@ ws.onclose = () => {
             mgr = AssetRiskManager()
             return {"queue": mgr.remediation_queue(), "stats": mgr.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     @app.post("/api/v1/supply-chain/scan", tags=["Supply Chain"])
@@ -2883,7 +2937,7 @@ ws.onclose = () => {
                 "stats":    analyzer.stats(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/container/scan", tags=["Container"])
     async def container_scan(request: dict = None):
@@ -2894,7 +2948,7 @@ ws.onclose = () => {
             sc = ContainerSecurityScanner()
             return sc.scan_directory(request.get("path","."))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/container/rules", tags=["Container"])
     async def container_rules():
@@ -2916,7 +2970,7 @@ ws.onclose = () => {
                 ],
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── Historical DB: CWE / OWASP / ISMS-P 20년치 ──────────────────────────
@@ -2928,7 +2982,7 @@ ws.onclose = () => {
             db  = HistoricalDatabase()
             return {"year":year,"top25":db.get_cwe_top25(year),"source":"MITRE CWE"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/history/cwe/trend/{cwe_id}", tags=["Historical"])
     async def history_cwe_trend(cwe_id: str):
@@ -2942,7 +2996,7 @@ ws.onclose = () => {
                 "years":   db.available_years("cwe"),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/history/cwe/persistent", tags=["Historical"])
     async def history_cwe_persistent(years: int = 5):
@@ -2955,7 +3009,7 @@ ws.onclose = () => {
                 "persistent":db.top_persistent_cwes(years),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/history/owasp/{year}", tags=["Historical"])
     async def history_owasp_year(year: int):
@@ -2971,7 +3025,7 @@ ws.onclose = () => {
                 "source": "OWASP Foundation",
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/history/isms/{year}", tags=["Historical"])
     async def history_isms_year(year: int):
@@ -2984,7 +3038,7 @@ ws.onclose = () => {
                 return {"error":f"{year}년 ISMS-P 데이터 없음"}
             return result
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/history/stats", tags=["Historical"])
     async def history_stats():
@@ -2994,7 +3048,7 @@ ws.onclose = () => {
             db = HistoricalDatabase()
             return db.stats()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/history/update", tags=["Historical"])
     async def history_incremental_update():
@@ -3004,7 +3058,7 @@ ws.onclose = () => {
             db  = HistoricalDatabase()
             return db.full_incremental_update()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/history/cwe/upsert", tags=["Historical"])
     async def history_cwe_upsert(request: dict = None):
@@ -3016,7 +3070,7 @@ ws.onclose = () => {
             db.upsert_cwe_year(request["year"], request.get("entries",[]))
             return {"updated": True, "year": request["year"]}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/history/isms/upsert", tags=["Historical"])
     async def history_isms_upsert(request: dict = None):
@@ -3028,7 +3082,7 @@ ws.onclose = () => {
             db.upsert_isms_p(request["year"], request)
             return {"updated": True, "year": request["year"]}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ══ 보안 표준 이력 DB ═════════════════════════════════════════════════════
@@ -3046,7 +3100,7 @@ ws.onclose = () => {
                 "download":     "https://cwe.mitre.org/data/downloads.html",
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/cwe/{year}", tags=["Standards"])
     async def standards_cwe_year(year: int):
@@ -3059,7 +3113,7 @@ ws.onclose = () => {
                 return {"error": f"{year}년 데이터 없음"}
             return {"year": year, "top25": top25, "count": len(top25)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/cwe/trend/{cwe_id}", tags=["Standards"])
     async def standards_cwe_trend(cwe_id: str):
@@ -3069,7 +3123,7 @@ ws.onclose = () => {
             db = CWEHistoricalDB()
             return db.trend_analysis(cwe_id.upper())
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/cwe/compare/{year_a}/{year_b}", tags=["Standards"])
     async def standards_cwe_compare(year_a: int, year_b: int):
@@ -3079,7 +3133,7 @@ ws.onclose = () => {
             db = CWEHistoricalDB()
             return db.compare_years(year_a, year_b)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/owasp/versions", tags=["Standards"])
     async def standards_owasp_versions():
@@ -3100,7 +3154,7 @@ ws.onclose = () => {
                 },
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/owasp/{year}", tags=["Standards"])
     async def standards_owasp_year(year: int):
@@ -3117,7 +3171,7 @@ ws.onclose = () => {
                 "changes": db.what_changed(year),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/owasp/cwe/{cwe_id}", tags=["Standards"])
     async def standards_owasp_by_cwe(cwe_id: str):
@@ -3127,7 +3181,7 @@ ws.onclose = () => {
             db = OWASPHistoricalDB()
             return {"cwe_id": cwe_id, "owasp_items": db.find_by_cwe(cwe_id.upper())}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/isms/versions", tags=["Standards"])
     async def standards_isms_versions():
@@ -3141,7 +3195,7 @@ ws.onclose = () => {
                 "legal":    db.get_legal_framework(),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/isms/{year}", tags=["Standards"])
     async def standards_isms_year(year: int):
@@ -3154,7 +3208,7 @@ ws.onclose = () => {
                 return {"error": f"{year}년 데이터 없음"}
             return v
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/isms/trend", tags=["Standards"])
     async def standards_isms_trend():
@@ -3167,7 +3221,7 @@ ws.onclose = () => {
                 "compare":  db.compare_versions(2023, 2026),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/standards/update", tags=["Standards"])
     async def standards_update_all(request: dict = None):
@@ -3178,7 +3232,7 @@ ws.onclose = () => {
             upd = StandardsUpdater()
             return upd.run_all(force=request.get("force",False))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/stats", tags=["Standards"])
     async def standards_full_stats():
@@ -3188,7 +3242,7 @@ ws.onclose = () => {
             upd = StandardsUpdater()
             return upd.full_stats()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/standards/update/schedule", tags=["Standards"])
     async def standards_update_schedule():
@@ -3198,7 +3252,7 @@ ws.onclose = () => {
             upd = StandardsUpdater()
             return {"schedule": upd.get_schedule(), "history": upd.get_history(10)}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── Zero-Day Intel + PQC + Updater ──────────────────────────────────────────
@@ -3210,7 +3264,7 @@ ws.onclose = () => {
             zd = ZeroDayIntelligence()
             return {"fetched": len(zd.fetch_kev_feed()), "source":"CISA KEV"}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/zeroday/active", tags=["Zero-Day"])
     async def zeroday_active(min_score: float = 40.0):
@@ -3220,7 +3274,7 @@ ws.onclose = () => {
             zd = ZeroDayIntelligence()
             return {"active": zd.get_active_zero_days(min_score), "stats": zd.stats()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/zeroday/kr-risk", tags=["Zero-Day"])
     async def zeroday_kr_risk():
@@ -3233,7 +3287,7 @@ ws.onclose = () => {
                 "kr_products": list(HIGH_RISK_PRODUCTS.keys()),
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/pqc/scan", tags=["PQC"])
     async def pqc_scan(request: dict = None):
@@ -3244,7 +3298,7 @@ ws.onclose = () => {
             auditor = QuantumSafeAuditor()
             return auditor.scan_directory(request.get("path","."))
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/pqc/check/{algorithm}", tags=["PQC"])
     async def pqc_check_algorithm(algorithm: str):
@@ -3253,7 +3307,7 @@ ws.onclose = () => {
             from scanner.quantum_safe_auditor import QuantumSafeAuditor
             return QuantumSafeAuditor().check_algorithm_safety(algorithm)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/pqc/migration-guide", tags=["PQC"])
     async def pqc_migration_guide():
@@ -3265,7 +3319,7 @@ ws.onclose = () => {
                 "nist_pqc": NIST_PQC_RECOMMENDED,
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/updater/status", tags=["System"])
     async def updater_status():
@@ -3276,7 +3330,7 @@ ws.onclose = () => {
             u = ContinuousUpdater()
             return {"schedule": u.get_schedule_status(), "priorities": PRIORITY_SCHEDULE}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.post("/api/v1/updater/run", tags=["System"])
     async def updater_run(request: dict = None):
@@ -3288,7 +3342,7 @@ ws.onclose = () => {
             mp = request.get("max_priority", 2)
             return {"results": u.run_once(mp), "ran_priorities": mp}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/rules/multilang", tags=["Rules"])
     async def rules_multilang():
@@ -3303,7 +3357,7 @@ ws.onclose = () => {
                 "rules":   MULTILANG_RULES_DICTS,
             }
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── WebSocket 실시간 스캔 스트리밍 ─────────────────────────────────────────
@@ -3311,6 +3365,9 @@ ws.onclose = () => {
     async def ws_scan_live(websocket):
         """실시간 스캔 결과 WebSocket 스트리밍"""
         import json as _json
+        if not _ws_origin_ok(websocket):
+            await websocket.close(code=1008)   # 교차 출처 핸드셰이크 거부(CWE-1385)
+            return
         await websocket.accept()
         try:
             data    = await websocket.receive_json()
@@ -3348,7 +3405,7 @@ ws.onclose = () => {
             })
         except Exception as e:
             try:
-                await websocket.send_json({"type":"error","message":str(e)})
+                await websocket.send_json({"type": "error", "message": _api_error(e)["error_ref"]})
             except Exception:
                 pass
         finally:
@@ -3366,7 +3423,7 @@ ws.onclose = () => {
                 max_files=request.get("max_files",100),
             )
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/rules/supported-languages", tags=["Scanner"])
     async def scan_languages():
@@ -3375,7 +3432,7 @@ ws.onclose = () => {
             from scanner.multilang_scanner import MultiLangScanner
             return MultiLangScanner().supported_languages()
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
 
     # ── 누락 라우트 보완 ─────────────────────────────────────────────────────────
@@ -4097,7 +4154,7 @@ async function manualCollect(){
             parent = str(base.parent) if str(base.parent) != str(base) else None
             return {"current": str(base), "parent": parent, "items": items, "count": len(items)}
         except Exception as e:
-            return {"error": str(e), "items": [], "current": raw_path}
+            return _api_error(e, items=[], current=raw_path)
 
 
     # ── 통합 스캔+풍부화 API ────────────────────────────────────────────────────
@@ -4198,7 +4255,7 @@ async function manualCollect(){
             }
         except Exception as e:
             import traceback
-            return {"error": str(e), "trace": traceback.format_exc()[-300:]}
+            return _api_error(e)
 
 
     # ── 수집 상태 저장소 ────────────────────────────────────────────────────────
@@ -4268,7 +4325,7 @@ async function manualCollect(){
                     entry["status"] = f"✅ 최신 {cnt}개 수집"
                 entry["time"] = f"{ms}ms"
             except Exception as e:
-                entry["status"] = f"❌ 오류: {str(e)[:40]}"
+                entry["status"] = f"❌ 오류: {_api_error(e)['error_ref']}"
             await asyncio.sleep(0.1)
 
         _collect_status["running"] = False
@@ -4305,7 +4362,7 @@ async function manualCollect(){
                 for k,v in KISA_VULN_GUIDE.items()
             ]}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/kisa/guide/{sv_id}", tags=["KISA"])
     async def kisa_guide_detail(sv_id: str):
@@ -4317,7 +4374,7 @@ async function manualCollect(){
             if not guide: return {"error": f"{sv_id} 없음"}
             return {**guide, "isms_controls": g.get_isms_controls(sv_id.upper())}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/kisa/crypto/{algorithm}", tags=["KISA"])
     async def kisa_crypto_check_v2(algorithm: str):
@@ -4327,7 +4384,7 @@ async function manualCollect(){
             g = KISARemediationGuide()
             return g.check_crypto_compliance(algorithm)
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     @app.get("/api/v1/supply-chain/stats", tags=["Supply Chain"])
     async def supply_chain_stats_v2():
@@ -4337,7 +4394,7 @@ async function manualCollect(){
             analyzer = SupplyChainAnalyzer()
             return {**analyzer.stats(), "slsa": analyzer.slsa_assessment()}
         except Exception as e:
-            return {"error": str(e)}
+            return _api_error(e)
 
     return app
 

@@ -30,6 +30,7 @@ from typing import Dict, List
 from enum import Enum
 
 from rules import match_filters
+from rules import suppression
 
 
 class Severity(str, Enum):
@@ -335,6 +336,7 @@ ULTRA_RULES: List[UltraRule] = [
             r'AIza[0-9A-Za-z\-_]{35}',  # Google API Key
         ],
         languages=["python","java","javascript","go","ruby","csharp","php"],
+        match_filter="literal_secret",   # `export API_KEY='your_key'` 같은 안내문은 비밀이 아니다
         description="코드에 자격증명이 하드코딩 — 소스코드 유출 시 즉시 악용 가능",
         remediation="환경변수 사용: os.environ['SECRET'], 또는 Vault/AWS Secrets Manager",
         cvss_base=9.8, exploitability="very_high",
@@ -582,7 +584,7 @@ ULTRA_RULES: List[UltraRule] = [
         cwe_ids=["CWE-918"], owasp_refs=["A10:2025"],
         isms_p_ctrl="2.10.1", law_refs=[],
         patterns=[
-            r'requests\.get\s*\(\s*.*(?:request\.|req\.|params|query|body)',
+            r'requests\.get\s*\(\s*[^,)\n]*(?:request\.|req\.|user_input|user_url|params\[|query\b|body\b)',
             r'urllib\.request\.urlopen\s*\(\s*.*(?:request|input)',
             r'httpx\.get\s*\(\s*.*(?:request|user)',
             r'fetch\s*\(\s*req\.(?:query|body|params)',
@@ -1130,6 +1132,7 @@ ULTRA_RULES: List[UltraRule] = [
         description="XML External Entity 처리 활성화 — SSRF, 파일 읽기, RCE 가능",
         remediation="defusedxml 라이브러리 사용, DTD 처리 비활성화",
         cvss_base=9.1, exploitability="high",
+        match_filter="xml_parser",
         tags=["xxe","xml","ssrf","lfi","billion-laughs"],
     ),
 
@@ -1374,8 +1377,15 @@ class UltraRulesEngine:
         findings = []
         rules = self.rules_for(language)
         seen_rules = set()
+        # 주석·docstring 은 실행되지 않는다 — 룰을 설명하는 문장을 finding 으로 세우지 않는다.
+        # (L1 엔진은 처음부터 주석 줄을 건너뛰었는데 Ultra 는 "똑같이 보지 않았다.")
+        non_code = suppression.non_code_lines(text, language)
+        header_has_file_marker = "nextsast:ignore-file" in "\n".join(
+            text.splitlines()[:suppression.FILE_MARKER_WINDOW]).lower()
         for rule in rules:
             if rule.id in seen_rules:
+                continue
+            if header_has_file_marker and suppression.file_ignores(text, rule.id):
                 continue
             filter_name = getattr(rule, "match_filter", "") or ""
             for i, pattern in enumerate(rule.patterns):
@@ -1387,9 +1397,16 @@ class UltraRulesEngine:
                         if line_end == -1:
                             line_end = len(text)
                         line = text[line_start:line_end]
+                        if line_no in non_code:
+                            continue
+                        if suppression.match_in_comment(line, m.start() - line_start, language):
+                            continue
+                        if suppression.line_ignores(line, rule.id):
+                            continue
                         snippet = text[max(0,m.start()-40):m.end()+40].strip()
                         # 문맥 필터 — 정규식이 맞아도 '오탐'이면 다음 매칭으로 넘어간다.
                         ctx = {"text": text, "pos": m.start(), "line": line_no,
+                               "line_start": line_start,
                                "language": language, "filepath": filepath}
                         if filter_name and not match_filters.check(
                                 [filter_name], line, m, ctx):

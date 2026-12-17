@@ -145,7 +145,7 @@ class Agent19AIGuardian:
                 "what": "SQL 인젝션은 사용자 입력이 SQL 쿼리에 그대로 삽입될 때 발생합니다. 공격자가 임의의 SQL을 실행할 수 있습니다.",
                 "why_dangerous": "전체 데이터베이스 탈취, 인증 우회, 데이터 삭제 가능. 개인정보 대량 유출 위험.",
                 "fix_guide": "파라미터화 쿼리(Prepared Statement) 사용. ORM 활용 권장.",
-                "code_example": "cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))",
+                "code_example": "cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))",  # nextsast:ignore — 권장 코드 예시 문구
                 "priority": "즉시",
                 "isms_control": "ISMS-P 2.6.4 DB접근통제 / ISMS-P 2.8.1 보안요구사항",
             },

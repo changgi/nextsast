@@ -104,11 +104,11 @@ const DEMO_FINDINGS = [
   { sev:"CRITICAL", rule:"FORENS-BRUTE-001", msg:"185.220.101.1에서 SSH root 브루트포스 3회 → 로그인 성공", src:"OpenSSH", cvss:9.1 },
   { sev:"CRITICAL", rule:"FORENS-EXFIL-001", msg:"Redis FLUSHALL 후 config set dir /tmp — RCE 패턴", src:"Redis", cvss:10.0 },
   { sev:"CRITICAL", rule:"ULTRA-AWS-001", msg:"AWS IAM Action:* Resource:* — 완전 권한", src:"Terraform", cvss:10.0 },
-  { sev:"CRITICAL", rule:"ULTRA-PII-KR-001", msg:"주민등록번호 패턴 코드 노출 (901231-1234567)", src:"pii_vuln.py", cvss:9.0 },
+  { sev:"CRITICAL", rule:"ULTRA-PII-KR-001", msg:"주민등록번호 패턴 코드 노출 (901231-1234567)", src:"pii_vuln.py", cvss:9.0 },  // nextsast:ignore — 대시보드 데모용 가짜 결과 데이터
   { sev:"CRITICAL", rule:"INTEL-KEV-CVE_2021_44228", msg:"Log4Shell jndi:ldap — CISA KEV 악용 확인", src:"AWS CloudTrail", cvss:10.0 },
   { sev:"HIGH", rule:"ULTRA-MOB-004", msg:"Android SSL Pinning 비활성화 — MITM 허용", src:"android.java", cvss:8.1 },
   { sev:"HIGH", rule:"ULTRA-ATTCK-002", msg:"T1134 Token Impersonation — AdjustTokenPrivileges", src:"malware.c", cvss:8.5 },
-  { sev:"HIGH", rule:"ULTRA-OAUTH-001", msg:"OAuth State 미검증 — CSRF 계정 탈취", src:"callback.py", cvss:8.1 },
+  { sev:"HIGH", rule:"ULTRA-OAUTH-001", msg:"OAuth State 미검증 — CSRF 계정 탈취", src:"callback.py", cvss:8.1 },  // nextsast:ignore — 대시보드 데모용 가짜 결과 데이터
   { sev:"HIGH", rule:"FORENS-SCAN-001", msg:"Masscan 스캔 도구 탐지 — 내부망 스캐닝", src:"Snort IDS", cvss:7.5 },
 ];
 

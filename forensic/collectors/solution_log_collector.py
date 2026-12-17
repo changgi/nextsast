@@ -886,7 +886,7 @@ SOLUTION_CATALOG: List[Dict] = [
                 r"GRANT.*ALL",
             ],
             "HIGH": [
-                r"login.*failed",
+                r"login.*failed",  # nextsast:ignore — 로그 패턴 정의
                 r"Access denied",
             ],
         },
@@ -1264,7 +1264,7 @@ class SolutionLogCollector:
                     severity = "MEDIUM"
 
             # 저장
-            content_hash = hashlib.md5(
+            content_hash = hashlib.sha256(
                 f"{sol_id}{file_path}{stat.st_mtime}".encode()
             ).hexdigest()
             self._save_item(
@@ -1778,7 +1778,7 @@ _EXTRA_CATALOG: List[Dict] = [
         "patterns": {
             "CRITICAL": [r"eval.*base64", r"wp-admin.*wp-config.*exposed",
                          r"wp_ajax.*shell", r"wp_options.*siteurl.*="],
-            "HIGH":     [r"wp.*login.*failed", r"wp.*brute.*force",
+            "HIGH":     [r"wp.*login.*failed", r"wp.*brute.*force",  # nextsast:ignore — 로그 패턴 정의
                          r"wp.*vulnerability"],
             "MEDIUM":   [r"PHP.*warning", r"wp.*deprecated"],
         },

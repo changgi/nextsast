@@ -49,7 +49,7 @@ QUANTUM_VULNERABLE = {
     "AES-128":   {"type":"symmetric","threat":"grover","severity":"HIGH",
                   "reason":"그로버 알고리즘으로 보안 강도 절반(64비트) 수준으로 약화",
                   "timeline":"AES-256으로 교체 권고"},
-    "3DES":      {"type":"symmetric","threat":"grover","severity":"CRITICAL",
+    "3DES":      {"type":"symmetric","threat":"grover","severity":"CRITICAL",  # nextsast:ignore — 알고리즘 분류 표
                   "reason":"이미 취약 + 양자 공격까지 추가",
                   "timeline":"즉시 AES-256으로 교체"},
     "MD5":       {"type":"hash","threat":"classical","severity":"CRITICAL",
@@ -89,7 +89,7 @@ QUANTUM_CODE_PATTERNS = [
     {"pattern": r"RSA|rsa_key|RSAKey|generateKeyPair.*RSA",  "algo":"RSA",    "severity":"CRITICAL"},
     {"pattern": r"getKeyPair\(.*2048\)|RSA.*1024|RSA.*2048", "algo":"RSA",    "severity":"CRITICAL"},
     # ECDSA/ECDH
-    {"pattern": r"ECDSA|ECDSAKey|ec\.generate|secp256|P-256","algo":"ECDSA",  "severity":"CRITICAL"},
+    {"pattern": r"ECDSA|ECDSAKey|ec\.generate|secp256|P-256","algo":"ECDSA",  "severity":"CRITICAL"},  # nextsast:ignore — 알고리즘 분류 표
     {"pattern": r"ECDH|ECDHKey|ecdh\.generateKeys",          "algo":"ECDH",   "severity":"CRITICAL"},
     # DH
     {"pattern": r"DiffieHellman|dhparam|dh\.generateKeys",   "algo":"DH",     "severity":"CRITICAL"},
@@ -99,7 +99,7 @@ QUANTUM_CODE_PATTERNS = [
     # AES-128
     {"pattern": r'AES.*128|aes-128|Cipher.*AES.*128',        "algo":"AES-128","severity":"HIGH"},
     # 3DES
-    {"pattern": r"3DES|TripleDES|DESede|des3",               "algo":"3DES",   "severity":"CRITICAL"},
+    {"pattern": r"3DES|TripleDES|DESede|des3",               "algo":"3DES",   "severity":"CRITICAL"},  # nextsast:ignore — 알고리즘 분류 표
 ]
 
 
@@ -189,7 +189,7 @@ class QuantumSafeAuditor:
             "MD5":    "SHA-3-256 또는 SHA-256",
             "SHA-1":  "SHA-3-256 또는 SHA-256",
             "AES-128":"AES-256-GCM (그로버 공격 대비)",
-            "3DES":   "AES-256-GCM (즉시 교체 필수)",
+            "3DES":   "AES-256-GCM (즉시 교체 필수)",  # nextsast:ignore — 알고리즘 분류 표
         }
         return migration_map.get(algo, "NIST PQC 가이드라인 참조")
 
@@ -210,7 +210,7 @@ class QuantumSafeAuditor:
         return {
             "phases": [
                 {"phase": 1, "timeline":"즉시", "action":
-                 "MD5·SHA-1·3DES·RC4 즉시 제거, AES-256·SHA-256으로 교체"},
+                 "MD5·SHA-1·3DES·RC4 즉시 제거, AES-256·SHA-256으로 교체"},  # nextsast:ignore — 알고리즘 분류 표
                 {"phase": 2, "timeline":"2025~2027", "action":
                  "RSA·ECDSA·ECDH를 하이브리드(RSA+ML-KEM)로 전환"},
                 {"phase": 3, "timeline":"2027~2030", "action":

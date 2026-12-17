@@ -1,0 +1,75 @@
+{
+  "PATCH_DB": {
+    "ULTRA-SQLI-001": {
+      "lang": "python",
+      "title": "SQL 인젝션 패치 — 파라미터화 쿼리 사용",
+      "before": "# ❌ 취약 코드\nquery = \"SELECT * FROM users WHERE id = \" + user_id\ncursor.execute(query)",
+      "after": "# ✅ 안전 코드 (파라미터화 쿼리)\nquery = \"SELECT * FROM users WHERE id = %s\"\ncursor.execute(query, (user_id,))",
+      "orms": {
+        "sqlalchemy": "User.query.filter_by(id=user_id).first()",
+        "django": "User.objects.get(id=user_id)",
+        "peewee": "User.get(User.id == user_id)"
+      }
+    },
+    "ULTRA-CMD-001": {
+      "lang": "python",
+      "title": "Command Injection 패치 — subprocess 안전 사용",
+      "before": "# ❌ 취약 코드\nimport os\nos.system(\"ls \" + user_input)",
+      "after": "# ✅ 안전 코드 (리스트 인자 + shell=False)\nimport subprocess, shlex\nresult = subprocess.run(\n    [\"ls\", shlex.quote(user_input)],\n    capture_output=True, text=True, shell=False, timeout=10\n)"
+    },
+    "ULTRA-PATH-001": {
+      "lang": "python",
+      "title": "경로 트래버셜 패치",
+      "before": "# ❌ 취약 코드\npath = os.path.join(base_dir, user_input)\nopen(path).read()",
+      "after": "# ✅ 안전 코드 (경로 정규화 + 범위 제한)\nimport os\nbase = os.path.realpath(base_dir)\npath = os.path.realpath(os.path.join(base, user_input))\nif not path.startswith(base + os.sep) and path != base:\n    raise PermissionError(\"접근 거부: 허용 범위 초과\")\nopen(path).read()"
+    },
+    "ULTRA-XSS-001": {
+      "lang": "python",
+      "title": "XSS 패치 — HTML 이스케이프",
+      "before": "# ❌ 취약 코드\nreturn f\"<div>{user_input}</div>\" ",
+      "after": "# ✅ 안전 코드 (HTML 이스케이프)\nimport html\nreturn f\"<div>{html.escape(user_input)}</div>\" "
+    },
+    "ULTRA-HARDCODE-001": {
+      "lang": "python",
+      "title": "하드코딩 비밀값 패치 — 환경변수 사용",
+      "before": "# ❌ 취약 코드\nAPI_KEY = \"sk-abc123hardcodedkey\"\nDB_PASS = \"mysecretpassword\"  ",
+      "after": "# ✅ 안전 코드 (환경변수 + python-dotenv)\nimport os\nfrom dotenv import load_dotenv\nload_dotenv()\n\nAPI_KEY = os.environ[\"API_KEY\"]      # 환경변수 필수\nDB_PASS = os.getenv(\"DB_PASS\", \"\")  # 기본값 빈 문자열\n\n# .env 파일 (절대 git에 커밋 금지!)\n# API_KEY=your_actual_key\n# DB_PASS=your_actual_password"
+    },
+    "ULTRA-DESERIAL-001": {
+      "lang": "python",
+      "title": "역직렬화 패치 — 안전한 JSON 사용",
+      "before": "# ❌ 취약 코드\nimport pickle\ndata = pickle.loads(user_data)",
+      "after": "# ✅ 안전 코드 (JSON 사용)\nimport json\ntry:\n    data = json.loads(user_data)\nexcept json.JSONDecodeError:\n    raise ValueError(\"유효하지 않은 JSON\")\n# pickle은 신뢰할 수 없는 입력에 절대 사용 금지"
+    },
+    "ULTRA-PII-KR-001": {
+      "lang": "python",
+      "title": "주민등록번호 처리 패치 — 마스킹 적용",
+      "before": "# ❌ 취약 코드\nprint(f\"주민번호: {ssn}\")\nlog.info(\"User SSN: %s\", ssn)",
+      "after": "# ✅ 안전 코드 (마스킹 처리)\ndef mask_ssn(ssn: str) -> str:\n    \"\"\"주민번호 마스킹: 900101-1****** \"\"\"\n    import re\n    if re.match(r'^\\d{6}-\\d{7}$', ssn):\n        return ssn[:8] + \"******\"\n    return \"***-*******\"\n\nprint(f\"주민번호: {mask_ssn(ssn)}\")\n# 암호화 저장 시\nfrom cryptography.fernet import Fernet\nkey = Fernet.generate_key()  # 키는 HSM/KMS에 보관\nf   = Fernet(key)\nencrypted_ssn = f.encrypt(ssn.encode())"
+    },
+    "ULTRA-SQLI-JS-001": {
+      "lang": "javascript",
+      "title": "Node.js SQL 인젝션 패치",
+      "before": "// ❌ 취약 코드\nconst query = `SELECT * FROM users WHERE id = ${userId}`;\ndb.query(query);",
+      "after": "// ✅ 안전 코드 (파라미터화 쿼리)\nconst query = 'SELECT * FROM users WHERE id = ?';\ndb.query(query, [userId]);\n// ORM 사용 시 (Sequelize)\n// const user = await User.findByPk(userId);"
+    },
+    "ULTRA-XSS-JS-001": {
+      "lang": "javascript",
+      "title": "XSS 패치 — textContent 사용",
+      "before": "// ❌ 취약 코드\nelement.innerHTML = userInput;",
+      "after": "// ✅ 안전 코드\nelement.textContent = userInput;  // HTML 이스케이프 자동\n// 또는 DOMPurify 사용\n// import DOMPurify from 'dompurify';\n// element.innerHTML = DOMPurify.sanitize(userInput);"
+    },
+    "ULTRA-SQLI-JAVA-001": {
+      "lang": "java",
+      "title": "Java SQL 인젝션 패치 — PreparedStatement",
+      "before": "// ❌ 취약 코드\nStatement stmt = conn.createStatement();\nResultSet rs = stmt.executeQuery(\n    \"SELECT * FROM users WHERE id = \" + userId);",
+      "after": "// ✅ 안전 코드 (PreparedStatement)\nString sql = \"SELECT * FROM users WHERE id = ?\";\nPreparedStatement pstmt = conn.prepareStatement(sql);\npstmt.setString(1, userId);\nResultSet rs = pstmt.executeQuery();"
+    },
+    "ULTRA-AWS-001": {
+      "lang": "terraform",
+      "title": "AWS IAM 과도한 권한 패치",
+      "before": "# ❌ 취약 코드 (모든 권한)\nresource \"aws_iam_policy\" \"bad\" {\n  policy = jsonencode({\n    Statement = [{\n      Action   = [\"*\"]\n      Resource = \"*\"\n      Effect   = \"Allow\"\n    }]\n  })\n}",
+      "after": "# ✅ 안전 코드 (최소 권한)\nresource \"aws_iam_policy\" \"good\" {\n  policy = jsonencode({\n    Statement = [{\n      Action   = [\n        \"s3:GetObject\",\n        \"s3:PutObject\"\n      ]\n      Resource = \"arn:aws:s3:::my-bucket/*\"\n      Effect   = \"Allow\"\n    }]\n  })\n}"
+    }
+  }
+}

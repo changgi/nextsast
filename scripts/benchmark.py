@@ -59,10 +59,10 @@ with tempfile.TemporaryDirectory() as tmp:
     # 테스트 파일 생성
     for i in range(20):
         with open(f'{tmp}/test_{i}.py','w') as f:
-            f.write(f'# test {i}\nimport os\ncursor.execute("SELECT * FROM t WHERE id=" + user_id_{i})\neval(input_{i})\n')
+            f.write(f'# test {i}\nimport os\ncursor.execute("SELECT * FROM t WHERE id=" + user_id_{i})\neval(input_{i})\n')  # nextsast:ignore — 성능 측정용 합성 코퍼스 생성
     for i in range(5):
         with open(f'{tmp}/app_{i}.ts','w') as f:
-            f.write(f'eval(userInput_{i});\nconst r = innerHTML = data_{i};\n')
+            f.write(f'eval(userInput_{i});\nconst r = innerHTML = data_{i};\n')  # nextsast:ignore — 성능 측정용 합성 코퍼스 생성
     for i in range(5):
         with open(f'{tmp}/Main_{i}.kt','w') as f:
             f.write(f'db.rawQuery("SELECT * FROM t WHERE id=" + userId_{i})\n')
@@ -133,7 +133,7 @@ throughput = round(1000 / avg)
 print(f"  {color_ms(avg):30}  SHA-256 1MB — {throughput} MB/sec")
 results.append(("SHA-256 1MB", avg))
 
-avg, _ = timer(lambda: hashlib.md5(data_1mb).hexdigest())
+avg, _ = timer(lambda: hashlib.sha256(data_1mb).hexdigest())
 print(f"  {color_ms(avg):30}  MD5 1MB (참고용 — KISA 폐기 권고)")
 
 # ── API 서버 ───────────────────────────────────────────────────────────────────

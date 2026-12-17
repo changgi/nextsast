@@ -4,10 +4,10 @@
 
 **누가 왜 쓰나** — 보안 담당자가 릴리스 전에 코드를 손으로 훑는 대신, **24개 언어를 한 번에 훑어**
 CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관리교육센터 실무용으로 시작해 지금은
-공개 저장소(룰 154 · API 213 · 테스트 1,314)로 서 있습니다.
+공개 저장소(룰 154 · API 213 · 테스트 1,384)로 서 있습니다.
 **성분(어떻게 쟀나)** 은 바로 아래 「검증」과 문서 맨 아래 「성분 — 이 숫자는 어떻게 쟀나」에 있습니다.
 
-**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · HTTP API 213개 · WebSocket 2개 · AI 에이전트 21개 · 테스트 1,314 통과(2 스킵).
+**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · HTTP API 213개 · WebSocket 2개 · AI 에이전트 21개 · 테스트 1,384 통과(2 스킵).
 원래 국가기록원 기록관리교육센터 실무용으로 개발된 뒤 v7.1까지 확장되었습니다.
 
 ## 아카이브 정보
@@ -28,7 +28,7 @@ CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관�
 | 코드 최대 모듈 | `api/api_server.py` 206KB (FastAPI + WebSocket, HTTP 213 + WS 2) |
 | SAST 룰 | Ultra 135(엔진 61 + 확장 28 + part3 46) + 멀티언어 19 = **154** (24개 언어) |
 | AI 에이전트 | 21개 (A1~A21, A19 = Claude API Guardian) |
-| 테스트 | 1,314 passed / 0 failed / 2 skipped (2026-12-17 실측, 1,316 수집) |
+| 테스트 | 1,384 passed / 0 failed / 2 skipped (2026-12-17 실측, 1,386 수집) |
 | CVE 소스 | 8개 통합 (NVD·CISA KEV·CIRCL·KISA KNVD·CVE.org·OSV·CVEDetails·Snyk) |
 | 컴플라이언스 | ISMS-P 2023 99개 통제 · KISA 가이드 17개 · SARIF 2.1.0 · VEX CycloneDX 1.6 |
 
@@ -38,8 +38,8 @@ CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관�
 불러 세고, `pytest --collect-only` 로 수집 수를, `api/api_server.py` 에서 엔드포인트를 센다.
 
 ```bash
-python3 scripts/measure_facts.py            # 룰 154(Ultra 61+28+46 · 멀티언어 19) · 1,316 수집 · HTTP 213 · WS 2
-python3 -m pytest tests -q                  # 1,314 passed, 2 skipped
+python3 scripts/measure_facts.py            # 룰 154(Ultra 61+28+46 · 멀티언어 19) · 1,386 수집 · HTTP 213 · WS 2
+python3 -m pytest tests -q                  # 1,384 passed, 2 skipped
 python3 scripts/gate_selftest.py            # 게이트 자기시험 — 결함을 넣어 실제로 멈추는지(4케이스)
 python3 scripts/verify_doc_sync.py --gate   # 문서–코드 수치 동기화(지난 값 1,031·1,032·룰 171 이 남으면 실패)
 ```
@@ -66,7 +66,7 @@ python3 scripts/verify_doc_sync.py --gate   # 문서–코드 수치 동기화(�
 ├── forensic/ · network/ · dast/ · risk_engine/ · predictive/  # 부가 분석 모듈
 ├── sbom/ · aibom/ · vex/ · sca/       # SBOM·AI-BOM·VEX
 ├── dashboard/ · reports/ · tools/ · scripts/ · utils/
-├── tests/                 # pytest 1,316 수집 (최종 1,314 passed · 2 skipped)
+├── tests/                 # pytest 1,386 수집 (최종 1,384 passed · 2 skipped)
 ├── samples/               # 취약 코드 샘플 (스캐너 자체 검증용, 가짜 키)
 ├── logs/                  # 실행 시 생성되는 DEMO 로그 (git 미추적)
 ├── ci/github-workflows/   # security-scan·nextsast 워크플로 원본 (ci.yml 은 .github 에서 활성)
@@ -109,8 +109,32 @@ git add .github/workflows && git commit -m "ci: enable workflows" && git push
 ## 보안·마스킹 노트
 
 - 커밋 전 전수 스캔 결과 **실제 비밀키 0건**.
-- 스캐너가 잡은 37건은 모두 **자체 검증용 가짜 값**입니다: `samples/`(취약 코드 샘플), `tests/`(탐지 단정), `scripts/demo_scan.py`·`scanner/*`의 예시 문자열. 값이 `AKIAIOSFODNN7EXAMPLE`(AWS 공식 예시), `ghp_ABCDEF…`, `sk-ant-api03-secretkeyexposed…`, `sk_live_FAKE…`처럼 명백한 더미이므로 **탐지 정확도 검증을 위해 원문 유지**했습니다. 마스킹하면 테스트가 깨집니다.
+- **자기탐지 0건**(2026-12-17 6차) — 스캐너가 자기 실행 코드를 스캔해도 CRITICAL/HIGH/MEDIUM 이 나오지 않습니다.
+  5차까지는 484건이었고, 원인을 나눠 보니 ① 탐지 패턴·예시 문자열(지식베이스) 175건 ② 진짜 개선할 코드 265건
+  ③ 규칙 자체의 결함 44건이었습니다. ①②③을 각각 **구조 분리 · 코드 수정 · 규칙 수정**으로 처리했습니다.
+  `tests/test_suppression.py` 가 이 상한(0건)을 회귀 시험으로 지킵니다.
+- `samples/`(취약 예제)·`tests/`(탐지 단정)에는 `AKIAIOSFODNN7EXAMPLE`(AWS 공식 예시)·`sk-abc123hardcodedkey` 처럼
+  **명백한 더미 값**이 일부러 남아 있습니다. 탐지 정확도 시험이 그 값을 쓰므로 마스킹하지 않습니다.
 - `.env`·`private/`·키 파일 패턴은 `.gitignore`로 차단.
+
+## 봐주기 표시 — `# nextsast:ignore`
+
+스캐너도 사람이 쓴 코드를 본다. **의도된 예시 문자열**(탐지 패턴 표·POC 페이로드·수정 예시)은
+취약 코드가 아니므로, 스캐너 자신의 코드에서는 줄 끝에 이유와 함께 표시를 남긴다.
+
+```python
+PATTERN = r"eval\\s*\\("         # nextsast:ignore KR-GOV-KISA-1-02-CODE-001 — 탐지 규칙 정의
+KEY     = "AKIAIOSFODNN7EXAMPLE"  # nextsast:ignore — AWS 공식 예시 키
+```
+
+| 표시 | 범위 |
+|---|---|
+| `# nextsast:ignore` | 그 줄 전체 |
+| `# nextsast:ignore RULE-ID, …` | 그 줄에서 적은 룰만(대소문자 무시) |
+| `# nextsast:ignore-file` | 파일 전체 — **머리 20줄 안**에 있어야 한다 |
+
+표시가 없으면 아무것도 버리지 않는다. 주석 줄과 Python 모듈·클래스·함수 docstring 은 표시가
+없어도 스캔하지 않는다(실행되지 않는 문장이기 때문). 구현은 `rules/suppression.py`.
 
 ---
 
@@ -118,7 +142,7 @@ git add .github/workflows && git commit -m "ci: enable workflows" && git push
 > **전 세계 최고 수준의 정적 애플리케이션 보안 테스팅 플랫폼**  
 > 국가기록원 기록관리교육센터 | 2026-03-15
 
-[![Tests](https://img.shields.io/badge/tests-1%2C034%20passed-brightgreen)](tests/) 
+[![Tests](https://img.shields.io/badge/tests-1%2C384%20passed-brightgreen)](tests/) 
 [![API](https://img.shields.io/badge/API-213%20endpoints-blue)](api/api_server.py)
 [![Rules](https://img.shields.io/badge/rules-154개-orange)](rules/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](requirements.txt)
@@ -151,7 +175,7 @@ docker compose up -d
 | 지원 언어 | 24개 | Python·Java·Kotlin·Swift·Rust·TypeScript·R 등 |
 | API 엔드포인트 | 213개 | FastAPI + WebSocket |
 | AI 에이전트 | 21개 (A1~A21) | A19: Claude API Guardian |
-| 테스트 | 1,314 passed, 0 failed, 2 skipped ✅ (semgrep·safety 미설치) | pytest |
+| 테스트 | 1,384 passed, 0 failed, 2 skipped ✅ (semgrep·safety 미설치) | pytest |
 | CVE 소스 | 8개 통합 | NVD·CISA·CIRCL·KISA·CVE.org·OSV·CVEDetails·Snyk |
 | 역사 DB | CWE 9년·OWASP 9판본·ISMS-P 9개정 | 2003~2026 |
 | ISMS-P 2023 | 99개 통제 기준 | [isms.kisa.or.kr](https://isms.kisa.or.kr) |
@@ -326,7 +350,7 @@ GITHUB_TOKEN=ghp_...
 | 성분 | 지금 값 | 재는 것 | 명령 |
 |---|---|---|---|
 | SAST 룰 | **154** (Ultra 135 = 엔진 61+확장 28+part3 46 · 멀티언어 19) | 룰 모듈을 실제로 불러 센다(옛 커밋 메시지의 171 은 근거를 찾지 못했다) | `python3 scripts/measure_facts.py` |
-| pytest | **1,314 passed · 2 skipped** (1,316 수집) | 실제 실행 | `python3 -m pytest tests -q` |
+| pytest | **1,384 passed · 2 skipped** (1,386 수집) | 실제 실행 | `python3 -m pytest tests -q` |
 | HTTP·WS 엔드포인트 | **213 · 2** | `api/api_server.py` 에서 센다 | `python3 scripts/measure_facts.py` |
 | 게이트 자기시험 | **4/4** | 룰 심각도·모듈 삭제·bandit 대체 실행을 일부러 깨서 게이트가 멈추는가 | `python3 scripts/gate_selftest.py` |
 | 문서–코드 수치 동기화 | **어긋남 0** | 지난 표기(옛 테스트 수·옛 룰 수)가 현재 주장으로 남아 있으면 실패 | `python3 scripts/verify_doc_sync.py --gate` |

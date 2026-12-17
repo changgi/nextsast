@@ -40,8 +40,8 @@ MALICIOUS_TEMP_PATTERNS = [
 # 캐시에서 민감 URL 패턴
 SENSITIVE_CACHED_URLS = [
     (r'/admin|/wp-admin|/phpmyadmin',              "HIGH",     "관리자 페이지 캐시"),
-    (r'password=|passwd=|pwd=',                    "CRITICAL", "URL에 비밀번호 포함"),
-    (r'token=|api_key=|secret=',                   "CRITICAL", "URL에 토큰/키 포함"),
+    (r'password=|passwd=|pwd=',                    "CRITICAL", "URL에 비밀번호 포함"),  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
+    (r'token=|api_key=|secret=',                   "CRITICAL", "URL에 토큰/키 포함"),  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
     (r'(?:card|credit|debit).*\d{13,16}',          "CRITICAL", "카드번호 URL"),
     (r'\d{6}-\d{7}',                               "CRITICAL", "주민번호 URL"),
     (r'(?:192\.168|10\.\d+|172\.(?:1[6-9]|2\d|3[01]))\.',  "HIGH", "내부망 URL"),

@@ -132,8 +132,15 @@ class TestGOV004CsrfWordBoundary:
                                        "python", "views.py")
 
     def test_korean_approval_endpoint_is_detected(self, engine):
-        code = '# 결재 처리 API\ndef handler(request):\n    return approve(request)'
+        # 라벨이 주석이 아니라 코드(경로 상수)에 있어도 한국어 결재 엔드포인트로 잡혀야 한다.
+        # (2026-12-17 6차: 주석을 건너뛰게 되면서 주석만으로 잡히던 옛 시험을 고쳤다)
+        code = 'ROUTES = {"결재 승인 API": "/approval"}\n@app.post("/approval")\ndef handler(request):\n    return ok()'
         assert "ULTRA-GOV-004" in scan(engine, code, "python", "views.py")
+
+    def test_plain_function_named_approve_is_not_a_route(self, engine):
+        """`def approve(` 만 있는 함수 정의는 결재 엔드포인트가 아니다(vex_manager 실측)."""
+        code = 'def approve(self, request_id):\n    self.records[request_id].status = "ok"'
+        assert "ULTRA-GOV-004" not in scan(engine, code, "python", "vex/vex_manager.py")
 
 
 # ══ ③ ULTRA-PII-KR-005 — 계좌번호 ═════════════════════════════════════════════
@@ -1240,3 +1247,253 @@ class TestGraphqlAndAuditFlag:
 
     def test_audit_flag_off_is_still_reported(self, new_rules):
         assert scan_rule(new_rules, self.AUDIT, "config = {'audit_logging': False}", "a.py", "python")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# N. 6차(2026-12-17 4차 정리) — `nextsast` 자기탐지 484건을 줄이며 찾은 규칙 결함
+#
+#   N1. SESS-001  `cookie.*(?!.*SameSite)` — `Cookies`·`Login Data`(브라우저 아티팩트)까지
+#   N2. FIN-KR-002 `pan\s*=\s*"5"` — `colspan="5"` 의 부분 문자열
+#   N3. ATTCK-003  `subprocess.*\[.*sh` — `["tshark"…]`·`["ls"…]`(셸 아님)
+#   N4. TLS-002    `homepage="http://…"`·`print("http://…")`·`{http://…}` QName
+#   N5. LOG-PII    `logger.warning("수집 실패: %s", key)` — 피드 키(비밀 아님)
+#   N6. 2-05       `export VT_API_KEY="your_key"` — 자리표시자
+#   N7. SBOM `pip install -r requirements.txt` — 부정 lookahead 의 `[^\n]*` 누락
+#   N8. GOV-003    `WHERE cve_id=?` — 바인딩 쿼리
+#   N9. AWS-003    `logger.info("…", event.src_path)` — 파일 이벤트
+#   N10. SSRF-001  `requests.get(URL, params=…)` — 키워드 인자를 입력으로 오해
+#   N11. FW-004    `xml.etree.ElementTree.parse` — 표준 라이브러리는 XXE 확장 없음
+#   N12. 4-01      CLI 수집기의 `return {"error": str(e)}` — HTTP 응답이 아니다
+#   N13. WEB-005   서버 핸들러가 Origin 을 검사하면 통과, `new WebSocket(`은 대상 아님
+# ══════════════════════════════════════════════════════════════════════════════
+class TestSessionCookieSink:
+    """N1. ULTRA-SESS-001 — `cookie` 단어만으로 세션 탈취를 판정하지 않는다."""
+
+    R = "ULTRA-SESS-001"
+
+    @pytest.mark.parametrize("code", [
+        'DB_FILES = ["History", "Cookies", "Login Data", "Web Data"]',
+        '"Chrome·Edge: History·Cookies·Downloads·Login Data"',
+        'if any(k in msg for k in ("medium", "header", "cookie", "csrf")):',
+        '        "cookies":  c.get_sensitive_cookies(),',
+    ])
+    def test_cookie_word_alone_is_not_a_session_bug(self, engine, code):
+        assert self.R not in scan(engine, code, "python", "collector.py")
+
+    @pytest.mark.parametrize("code", [
+        'res.cookie("sid", token);',
+        'document.cookie = "session=" + sid;',
+        'response.set_cookie("sid", value)',
+    ])
+    def test_cookie_write_without_attributes_is_reported(self, engine, code):
+        lang = "javascript" if "res.cookie" in code or "document." in code else "python"
+        assert self.R in scan(engine, code, lang, "app.js")
+
+    def test_cookie_with_all_attributes_is_clean(self, engine):
+        code = 'res.cookie("sid", v, { httpOnly: true, secure: true, sameSite: "strict" });'
+        assert self.R not in scan(engine, code, "javascript", "app.js")
+
+
+class TestPanSubstring:
+    """N2. ULTRA-FIN-KR-002 — `colspan="5"` 안의 `pan="5"` 는 카드번호가 아니다."""
+
+    R = "ULTRA-FIN-KR-002"
+
+    @pytest.mark.parametrize("code", [
+        '<tr><td colspan="8">탐지된 취약점이 없습니다</td></tr>',
+        'rows = "<tr><td colspan=\\"5\\" style=\\"color:#00ff88\\">없음</td></tr>"',
+    ])
+    def test_colspan_is_not_a_card_number(self, engine, code):
+        assert self.R not in scan(engine, code, "python", "report.py")
+
+    def test_card_number_assignment_is_still_reported(self, engine):
+        assert self.R in scan(engine, 'card_number = "4111111111111111"', "python", "pay.py")
+        assert self.R in scan(engine, 'pan = "4111111111111111"', "python", "pay.py")
+
+
+class TestAttackCommandInterpreter:
+    """N3. ULTRA-ATTCK-003 — `["tshark"]`·`["ls"]` 는 명령 인터프리터가 아니다."""
+
+    R = "ULTRA-ATTCK-003"
+
+    @pytest.mark.parametrize("code", [
+        'r = subprocess.run(["tshark", "--version"], capture_output=True)',
+        'subprocess.run(["ip", "link", "show"], capture_output=True)',
+        "safe = \"subprocess.run(['ping', '-c', '1', shlex.quote(host)])\"",
+    ])
+    def test_list_args_are_not_a_shell(self, engine, code):
+        assert self.R not in scan(engine, code, "python", "collector.py")
+
+    @pytest.mark.parametrize("code", [
+        'subprocess.run(["/bin/bash", "-lc", cmd], capture_output=True)',
+        "subprocess.run(cmd, shell=True)",
+        'subprocess.run(["cmd.exe", "/c", user_input])',
+    ])
+    def test_shell_invocation_is_still_reported(self, engine, code):
+        assert self.R in scan(engine, code, "python", "run.py")
+
+
+class TestPlaintextMetadata:
+    """N4. ULTRA-TLS-002 — 메타데이터·표시용 주소는 평문 통신이 아니다."""
+
+    R = "ULTRA-TLS-002"
+
+    @pytest.mark.parametrize("code", [
+        'print(f"  주소     : http://{host}:{port}")',
+        'homepage="http://w3af.org",',
+        'if dep.tag in ("{http://maven.apache.org/POM/4.0.0}dependency",):',
+        'PATTERNS = [r"http://\\S+", r"https://\\S+"]',
+    ])
+    def test_metadata_urls_are_not_plaintext_traffic(self, engine, code):
+        assert self.R not in scan(engine, code, "python", "meta.py")
+
+    def test_plaintext_endpoint_is_still_reported(self, engine):
+        assert self.R in scan(engine, 'requests.get("http://api.example.com/v1/users")',
+                              "python", "api.py")
+
+
+class TestLogPiiKeyLabel:
+    """N5. KR-GOV-KISA-LOG-PII-001 — 상태 신고와 피드 키는 비밀값 노출이 아니다."""
+
+    R = "KR-GOV-KISA-LOG-PII-001"
+
+    @pytest.mark.parametrize("code", [
+        'logger.warning("KISA [%s] 수집 실패: %s", key, e)',
+        'logger.info(f"NVD 클라이언트 초기화 (API Key: {\'있음\' if api_key else \'없음\'})")',
+        'logger.info(f"API Key: {\'있음\' if api_key else \'없음\'}")',
+    ])
+    def test_presence_report_and_feed_key_are_not_leaks(self, l1, code):
+        assert self.R not in l1_ids(l1, code, "a.py")
+
+    def test_password_value_in_log_is_still_reported(self, l1):
+        assert self.R in l1_ids(l1, 'logger.info("user password", password)', "a.py")
+
+
+class TestSecretPlaceholder:
+    """N6. KR-GOV-KISA-2-05-PLAINTEXT-001 · ULTRA-AUTH-001 — 안내문 자리표시자."""
+
+    def test_setup_instruction_placeholder_is_not_a_secret(self, l1, engine):
+        code = '"export VT_API_KEY=\'your_key\' 설정 후 "'
+        assert "KR-GOV-KISA-2-05-PLAINTEXT-001" not in l1_ids(l1, code, "a.py")
+        assert "ULTRA-AUTH-001" not in scan(engine, 'API_KEY = "your_virustotal_api_key"', "python", "a.py")
+
+    def test_example_aws_key_is_not_a_live_credential(self, l1):
+        assert "KR-GOV-KISA-2-05-PLAINTEXT-001" not in l1_ids(
+            l1, 'AWS_SECRET_ACCESS_KEY = "AKIAIOSFODNN7EXAMPLE"', "a.py")
+
+    def test_real_looking_key_is_still_reported(self, l1, engine):
+        assert "KR-GOV-KISA-2-05-PLAINTEXT-001" in l1_ids(
+            l1, 'API_KEY = "a9f3c1e7b24d8f6a1c0e5b3d7f2a4c8e91b6d0"', "a.py")
+        assert "ULTRA-AUTH-001" in scan(engine, 'password = "hunter2hunter2"', "python", "a.py")
+
+
+class TestSbomRequirementFile:
+    """N7. SBOM-NO-LOCKFILE — `-r requirements.txt` 는 잠금 파일을 쓰는 설치다."""
+
+    R = "SBOM-NO-LOCKFILE"
+
+    def test_requirements_install_is_not_unpinned(self, new_rules):
+        assert not scan_rule(new_rules, self.R,
+                             "RUN pip install --prefix=/install -r requirements-core.txt -q",
+                             "Dockerfile", "iac")
+
+    def test_bare_pip_install_is_still_reported(self, new_rules):
+        assert scan_rule(new_rules, self.R, "run: pip install pyflakes", ".github/workflows/ci.yml", "iac")
+
+
+class TestParameterizedQuery:
+    """N8. ULTRA-GOV-003 — `WHERE cve_id=?` 바인딩 쿼리는 접근통제 결함이 아니다."""
+
+    R = "ULTRA-GOV-003"
+
+    def test_parameterized_record_query_is_clean(self, engine):
+        code = 'cur = conn.execute("SELECT * FROM vex_records WHERE cve_id=? LIMIT 1", (cve_id,))'
+        assert self.R not in scan(engine, code, "python", "cve_db.py")
+
+    def test_concatenated_record_query_is_still_reported(self, engine):
+        code = 'cur = conn.execute("SELECT * FROM records WHERE id=" + user_id)'
+        assert self.R in scan(engine, code, "python", "records.py")
+
+
+class TestFileEventLog:
+    """N9. ULTRA-AWS-003 — `event.src_path`(파일 이벤트)는 개인정보가 아니다."""
+
+    R = "ULTRA-AWS-003"
+
+    def test_file_watch_event_is_clean(self, engine):
+        assert self.R not in scan(engine, 'logger.info("[Watch] 변경 감지: %s", event.src_path)',
+                                  "python", "scheduler.py")
+
+    def test_event_payload_is_still_reported(self, engine):
+        assert self.R in scan(engine, 'logger.info("payload %s", event["password"])', "python", "h.py")
+
+
+class TestSsrfKeywordArg:
+    """N10. ULTRA-SSRF-001 — `params=` 키워드 인자는 사용자 입력 URL 이 아니다."""
+
+    R = "ULTRA-SSRF-001"
+
+    def test_constant_url_with_params_is_clean(self, engine):
+        assert self.R not in scan(engine, 'resp = requests.get(EPSS_API_URL, params={"cve": cve_id}, timeout=10)',
+                                  "python", "epss.py")
+
+    def test_request_controlled_url_is_still_reported(self, engine):
+        assert self.R in scan(engine, "r = requests.get(request.args['url'])", "python", "proxy.py")
+
+
+class TestXmlParserScope:
+    """N11. ULTRA-FW-004 — 표준 라이브러리 ElementTree 는 외부 엔티티를 확장하지 않는다."""
+
+    R = "ULTRA-FW-004"
+
+    def test_elementtree_parse_is_clean(self, engine):
+        code = 'import xml.etree.ElementTree as ET\ntree = ET.parse(path)\n'
+        assert self.R not in scan(engine, code, "python", "sca.py")
+
+    def test_lxml_parse_is_still_reported(self, engine):
+        code = 'import lxml.etree as ET\ntree = ET.parse(path)\n'
+        assert self.R in scan(engine, code, "python", "sca.py")
+
+
+class TestErrorInfoHttpScope:
+    """N12. KR-GOV-KISA-4-01-ERROR-INFO — CLI 수집기의 `return str(e)` 는 HTTP 응답이 아니다."""
+
+    R = "KR-GOV-KISA-4-01-ERROR-INFO"
+
+    def test_cli_module_return_is_clean(self, new_rules):
+        code = 'def collect():\n    try:\n        return gather()\n    except Exception as e:\n        return {"error": str(e)}\n'
+        assert not scan_rule(new_rules, self.R, code, "collector.py", "python")
+
+    def test_api_module_return_is_still_reported(self, new_rules):
+        code = ('from fastapi import FastAPI\napp = FastAPI()\n\n'
+                '@app.get("/x")\n'
+                'def x():\n'
+                '    try:\n        return gather()\n'
+                '    except Exception as e:\n        return {"error": str(e)}\n')
+        assert scan_rule(new_rules, self.R, code, "api_server.py", "python")
+
+
+class TestWebSocketOriginScope:
+    """N13. ULTRA-WEB-005 — 핸들러가 Origin 을 검사하면 통과, 클라이언트 생성자는 대상 아님."""
+
+    R = "ULTRA-WEB-005"
+
+    def test_handler_with_origin_check_is_clean(self, engine):
+        code = ('@app.websocket("/ws")\n'
+                'async def ws(websocket):\n'
+                '    origin = websocket.headers.get("origin")\n'
+                '    if origin not in ALLOWED_ORIGINS:\n'
+                '        await websocket.close(code=1008)\n'
+                '        return\n'
+                '    await websocket.accept()\n')
+        assert self.R not in scan(engine, code, "python", "api.py")
+
+    def test_handler_without_origin_check_is_still_reported(self, engine):
+        code = ('@app.websocket("/ws")\n'
+                'async def ws(websocket):\n'
+                '    await websocket.accept()\n')
+        assert self.R in scan(engine, code, "python", "api.py")
+
+    def test_browser_client_constructor_is_not_a_server_bug(self, engine):
+        code = 'const ws = new WebSocket(`${proto}//${location.host}/ws/events`);'
+        assert self.R not in scan(engine, code, "javascript", "dashboard.js")

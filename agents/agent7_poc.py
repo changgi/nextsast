@@ -22,7 +22,7 @@ from agents.orchestrator import AgentResult
 POC_TEMPLATES = {
     # SQL Injection PoC
     "SQL": {
-        "payloads": ["' OR '1'='1", "'; DROP TABLE users;--", "1 UNION SELECT null,username,password FROM users--"],
+        "payloads": ["' OR '1'='1", "'; DROP TABLE users;--", "1 UNION SELECT null,username,password FROM users--"],  # nextsast:ignore — POC 페이로드 카탈로그
         "indicators": ["syntax error", "mysql_fetch", "ORA-", "PostgreSQL", "SQLITE"],
         "cvss_threshold": 7.0,
     },
@@ -46,7 +46,7 @@ POC_TEMPLATES = {
     },
     # SSRF PoC
     "SSRF": {
-        "payloads": ["http://169.254.169.254/latest/meta-data/", "http://localhost:22", "file:///etc/passwd"],
+        "payloads": ["http://169.254.169.254/latest/meta-data/", "http://localhost:22", "file:///etc/passwd"],  # nextsast:ignore — POC 페이로드 카탈로그
         "indicators": ["ami-id", "instance-id", "SSH-2.0"],
         "cvss_threshold": 8.6,
     },

@@ -535,7 +535,7 @@ class GlobalVulnCollector:
                     desc: str, pub: str, raw: str) -> Optional[Dict]:
         if not title.strip():
             return None
-        content_hash = hashlib.md5(
+        content_hash = hashlib.sha256(
             f"{feed['id']}{title}{link}".encode()
         ).hexdigest()
         cve_ids = list(set(re.findall(r'CVE-\d{4}-\d{4,7}',

@@ -59,7 +59,7 @@ SECURITY_QUERIES: Dict[str, Dict] = {
         "sev":   "INFO",
     },
     "logged_in_users": {
-        "sql":   "SELECT type,username,tty,host,time FROM logged_in_users",
+        "sql":   "SELECT type,username,tty,host,time FROM logged_in_users",  # nextsast:ignore — osquery 표준 쿼리 정의
         "desc":  "현재 로그인 사용자",
         "sev":   "INFO",
     },

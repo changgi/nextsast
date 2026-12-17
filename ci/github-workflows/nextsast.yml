@@ -26,6 +26,12 @@ jobs:
     name: 코드 품질
     runs-on: ubuntu-latest
     steps:
+      # 시크릿 스캔 — 유출 키를 스캔보다 먼저 막는다(CI-AI-SECRET-SCAN-SKIP 대응).
+      - name: 시크릿 스캔 (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: '${{ env.PYTHON_VERSION }}' }

@@ -29,7 +29,7 @@ def _finding_key(f: Dict) -> str:
     rule   = f.get("rule_id","")
     fpath  = str(f.get("filepath",""))
     line   = str(f.get("line",""))
-    return hashlib.md5(f"{rule}:{fpath}:{line}".encode()).hexdigest()
+    return hashlib.sha256(f"{rule}:{fpath}:{line}".encode()).hexdigest()
 
 
 class ScanComparator:

@@ -19,7 +19,7 @@ PREDICTIVE_RULES: List[Dict] = [
     {
         "id": "PREDICT-KISA-HIGH-RISK",
         "name": "KISA 위반 고위험 패턴 예측",
-        "pattern": r"TODO.*security|FIXME.*auth|HACK.*sql|XXX.*inject",
+        "pattern": r"TODO.*security|FIXME.*auth|HACK.*sql|XXX.*inject",  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
         "risk_weight": 25,
         "category": "KISA",
         "description": "코드 내 보안 미완성 주석(TODO/FIXME/HACK) — 향후 KISA 위반 가능성 높음",
@@ -55,7 +55,7 @@ PREDICTIVE_RULES: List[Dict] = [
     {
         "id": "PREDICT-SHADOW-AI-SPREAD",
         "name": "Shadow AI 확산 예측",
-        "pattern": r"pip install.*(?:openai|langchain|llama|groq|mistral)|npm install.*(?:openai|langchain)",
+        "pattern": r"pip install.*(?:openai|langchain|llama|groq|mistral)|npm install.*(?:openai|langchain)",  # nextsast:ignore — 탐지 규칙 정의(패턴 표)
         "risk_weight": 28,
         "category": "SHADOW-AI",
         "description": "AI 라이브러리 설치 증가 패턴 — Shadow AI 확산 위험 예측",

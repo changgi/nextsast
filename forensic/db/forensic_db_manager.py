@@ -121,7 +121,7 @@ class ForensicDBManager:
             dst = sqlite3.connect(self.unified_db)
             inserted = 0
             for r in rows:
-                h = hashlib.md5(
+                h = hashlib.sha256(
                     f"solution{r['severity']}{r['context'][:50]}".encode()
                 ).hexdigest()
                 try:
@@ -163,7 +163,7 @@ class ForensicDBManager:
             dst = sqlite3.connect(self.unified_db)
             inserted = 0
             for r in rows:
-                h = hashlib.md5(
+                h = hashlib.sha256(
                     f"os{r['severity']}{r['content_brief'][:50]}".encode()
                 ).hexdigest()
                 try:
@@ -205,7 +205,7 @@ class ForensicDBManager:
             dst = sqlite3.connect(self.unified_db)
             inserted = 0
             for r in rows:
-                h = hashlib.md5(
+                h = hashlib.sha256(
                     f"browser{r['url'][:80]}".encode()
                 ).hexdigest()
                 try:

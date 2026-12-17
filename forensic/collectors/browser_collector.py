@@ -509,7 +509,7 @@ class BrowserCollector:
                         suspicious += 1
 
                     # 증분: 이미 수집된 URL 건너뜀
-                    url_hash = hashlib.md5(
+                    url_hash = hashlib.sha256(
                         f"{browser_id}{prof_name}{url}".encode()
                     ).hexdigest()
                     if incremental:
@@ -593,7 +593,7 @@ class BrowserCollector:
                 if is_sensitive:
                     sensitive_count += 1
 
-                c_hash = hashlib.md5(
+                c_hash = hashlib.sha256(
                     f"{browser_id}{prof_name}{row[0]}{row[1]}".encode()
                 ).hexdigest()
 
@@ -698,7 +698,7 @@ class BrowserCollector:
                         sev = "MEDIUM"
                     tdesc = tdesc or f"danger_type={danger}"
 
-                d_hash = hashlib.md5(
+                d_hash = hashlib.sha256(
                     f"{browser_id}{prof_name}{url}{target}".encode()
                 ).hexdigest()
 
@@ -774,7 +774,7 @@ class BrowserCollector:
                             if any(kw in s.lower() for kw in SENSITIVE_SITES))
             sev = "CRITICAL" if sensitive > 0 else "MEDIUM" if count > 0 else "INFO"
 
-            lhash = hashlib.md5(
+            lhash = hashlib.sha256(
                 f"{browser_id}{prof_name}login_data".encode()
             ).hexdigest()
             ch = self._conn()
@@ -844,7 +844,7 @@ class BrowserCollector:
                             pass
                         break
 
-            ehash = hashlib.md5(
+            ehash = hashlib.sha256(
                 f"{browser_id}{prof_name}extensions".encode()
             ).hexdigest()
             ch = self._conn()

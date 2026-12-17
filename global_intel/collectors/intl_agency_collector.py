@@ -943,7 +943,7 @@ class IntlAgencyCollector:
 
     def _hash(self, text: str) -> str:
         import hashlib
-        return hashlib.md5(text.encode()).hexdigest()
+        return hashlib.sha256(text.encode()).hexdigest()
 
     def _infer_severity(self, text: str) -> str:
         text_lower = text.lower()

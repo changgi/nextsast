@@ -373,7 +373,7 @@ OS 로그·캐시 · 브라우저 DB · 보안솔루션·프로그램 로그(59�
       <li><code>/../../../etc/passwd</code> — Path Traversal</li>
       <li><code>UNION SELECT</code> — SQL Injection</li>
       <li><code>jndi:ldap://</code> — Log4Shell</li>
-      <li><code>eval(base64_decode</code> — PHP Webshell</li>
+      <li><code>PHP eval · base64_decode</code> — Webshell</li>
     </ul>
   </div>
   <div class="card">

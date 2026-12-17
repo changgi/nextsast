@@ -400,6 +400,7 @@ RULES_V5: List[Dict] = [
         "confidence": "HIGH",
         "engine_tier": "L1",
         "languages": ["javascript", "python"],
+        "match_filter": "literal_secret",   # `export VT_API_KEY="your_virustotal_api_key"` 안내문은 키가 아니다
         "metadata": {
             "kisa_code": "KISA-5-04",
             "kisa_category": "보안 기능",

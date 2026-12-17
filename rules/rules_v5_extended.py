@@ -418,7 +418,7 @@ RULES_V5_EXT += [
        "HIGH", 7.5,
        # CI·Dockerfile·requirements 안의 `pip install` 을 파일당 1건으로 본다
        # (2026-12-17 파일럿: workflows 의 `pip install` 줄마다 1건).
-       {"iac": [r"pip\s+install(?![^\n]*==|[^\n]*--hash|\s+-r\s)"]},
+       {"iac": [r"pip\s+install(?![^\n]*(?:==|--hash|\s-r\s))"]},
        owasp="A06:2025 - Vulnerable Components", cwe=["CWE-1357"],
        category="공급망/SBOM 보안", match_filter="ci_unpinned_install"),
 
@@ -663,6 +663,9 @@ RULES_V5_EXT += [
                        r"console\.(?:error|warn)\s*\([^)\n]*\b(?:req|res)\b"
                        r"(?!\s*\.\s*(?:status|statusText|ok)\b)"]},
        owasp="A05:2025 - Security Misconfiguration",cwe=["CWE-209","CWE-200"],
+       # KISA-4-01 은 "HTTP 응답에 오류 상세가 실리는 것"을 본다. CLI 수집기·리포터가
+       # 콘솔/HTML 로 예외를 보여 주는 것은 새는 것이 아니다(2026-12-17 5차 자기탐지 228건).
+       match_filter="http_error_response",
        category="KISA 에러 처리"),
 
     _r("KR-GOV-KISA-4-02-SENSITIVE-LOG","민감 정보 로그 기록 — 패스워드·PII 평문 로그","HIGH",8.0,

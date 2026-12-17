@@ -163,11 +163,17 @@ def _expand(cmd: str) -> str:
     return cmd.replace("{py}", f'"{sys.executable}"')
 
 
+def _argv(cmd: str) -> list:
+    """명령 문자열 → 인자 목록. 셸을 거치지 않는다(KISA-1-05 · CWE-78)."""
+    import shlex
+    return shlex.split(cmd, posix=(os.name != "nt"))
+
+
 def run_gate(root: pathlib.Path, cmd: str, timeout: int) -> tuple[int, str, float]:
     cmd = _expand(cmd)
     t0 = time.perf_counter()
     try:
-        r = subprocess.run(cmd, cwd=str(root), shell=True, capture_output=True,
+        r = subprocess.run(_argv(cmd), cwd=str(root), capture_output=True,
                            text=True, encoding="utf-8", timeout=timeout, errors="replace")
         out = (r.stdout or "") + (r.stderr or "")
         return r.returncode, out, time.perf_counter() - t0

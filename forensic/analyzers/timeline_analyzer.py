@@ -83,7 +83,7 @@ MITRE_TACTICS: List[Dict] = [
     {"tactic": "Credential Access", "technique": "T1110",
      "name": "Brute Force", "priority": 1,
      "patterns": [r"Failed.*password.*for.*from", r"authentication.*failure",
-                  r"login.*failed.*attempt", r"BAN.*sshd",
+                  r"login.*failed.*attempt", r"BAN.*sshd",  # nextsast:ignore — 로그 패턴 정의
                   r"multiple.*failed.*login"]},
     {"tactic": "Credential Access", "technique": "T1003",
      "name": "OS Credential Dumping", "priority": 1,
