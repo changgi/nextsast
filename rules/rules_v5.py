@@ -130,14 +130,15 @@ RULES_V5: List[Dict] = [
         },
         "patterns": {
             "python": [
-                r'(?:client|anthropic|openai)\.(?:\w+\.)?(?:completions|messages|create)?[\w.]*\.create\s*\((?![^\n]*(?:max_tokens|max_output_tokens|timeout))',
-                r'openai\.ChatCompletion\.create\((?![^\n]*max_tokens)',
+                r'(?:client|anthropic|openai)\.(?:\w+\.)*(?:completions|messages)\.create\s*\(',
+                r'openai\.ChatCompletion\.create\s*\(',
             ],
             "javascript": [
-                r'openai\.chat\.completions\.create\s*\(\s*\{(?![\s\S]{0,200}max_tokens)',
-                r'anthropic\.messages\.create\s*\(\s*\{(?![\s\S]{0,200}max_tokens)',
+                r'(?:openai\.chat\.completions|anthropic\.messages|client\.messages)\.create\s*\(',
             ],
         },
+        # `create({` 의 인자는 여러 줄이다 — 다음 8줄까지 max_tokens·timeout 을 찾아본다.
+        "match_filter": "llm_limit",
     },
 
     {

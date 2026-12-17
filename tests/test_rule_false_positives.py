@@ -1112,6 +1112,16 @@ class TestRouteAuthContext:
         rows = scan_rule(new_rules, self.R, code)
         assert len(rows) == 1
 
+    @pytest.mark.parametrize("code", [
+        'app.get("/healthz", (_req, res) => res.json({ ok: true }));',
+        "app.get('/health', (_, res) => res.json({ ok: 1 }));",
+        '@app.get("/health")',
+        'app.get("/", (req, res) => res.send("hi"));',
+    ])
+    def test_public_endpoints_are_not_missing_auth(self, new_rules, code):
+        """`/health`·`/` 는 공개가 정상이다(전수 측정에서 이 줄들이 CRITICAL 로 나왔다)."""
+        assert not scan_rule(new_rules, self.R, code), code
+
     def test_python_route_without_auth_is_still_reported(self, new_rules):
         code = "@app.route('/admin', methods=['POST'])\ndef admin():\n    return 'ok'\n"
         assert scan_rule(new_rules, self.R, code, "app.py", "python")
@@ -1165,6 +1175,15 @@ class TestModelRulesStrings:
     def test_call_with_max_tokens_is_not_dos(self, new_rules):
         code = "response = client.messages.create(model=M, max_tokens=1024, messages=msgs)"
         assert not scan_rule(new_rules, self.DOS, code, "llm.py", "python")
+
+    def test_max_tokens_on_next_lines_is_not_dos(self, new_rules):
+        """인자는 여러 줄에 걸친다 — `create({` 다음 줄의 max_tokens 도 본다."""
+        code = ("const response = await anthropic.messages.create({\n"
+                "  model: \"claude-sonnet-4-5\",\n"
+                "  max_tokens: 1024,\n"
+                "  messages: msgs,\n"
+                "});\n")
+        assert not scan_rule(new_rules, self.DOS, code)
 
     def test_call_without_limits_is_still_reported(self, new_rules):
         code = "response = client.messages.create(model=M, messages=msgs)"

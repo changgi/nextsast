@@ -714,6 +714,15 @@ _ROUTE_LINE = re.compile(
 )
 
 
+# 공개가 정상인 경로 — 인증이 없는 것이 결함이 아니다.
+_PUBLIC_PATH = re.compile(
+    r"""["'`]/?(?:api/)?(?:healthz?|health/?check|ping|metrics|status|version|favicon\.ico|"""
+    r"""robots\.txt|sitemap\.xml|manifest\.json|index\.html)?["'`]\s*[,)]"""
+    r"""|["'`]/["'`]\s*[,)]""",
+    re.I,
+)
+
+
 @register("route_auth")
 def route_auth(line: str, match: Any, ctx: Dict) -> bool:
     """라우트 줄·핸들러 앞뒤 12줄 안에 인증 근거가 있으면 세지 않는다.
@@ -722,6 +731,8 @@ def route_auth(line: str, match: Any, ctx: Dict) -> bool:
     파일 전체·다중 파일 흐름을 보는 L2/에이전트 몫이다(5차 후보).
     """
     if _AUTH_TOKEN.search(line):
+        return False
+    if _PUBLIC_PATH.search(line):        # /health·/ping·/metrics·/ — 공개 엔드포인트
         return False
     lines, idx = _ctx_lines(ctx)
     if not lines or idx is None:
@@ -748,6 +759,20 @@ def csrf_guard(line: str, match: Any, ctx: Dict) -> bool:
     if _file_has(ctx, _CSRF_TOKEN.pattern):
         return False
     return _first_in_file(ctx, r"\b(?:app|router)\s*\.\s*post\s*\(")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉑ LLM 호출 제한 — AI-LLM04-MODEL-DOS
+# ══════════════════════════════════════════════════════════════════════════════
+_LLM_LIMIT = re.compile(r"(?:max_tokens|max_output_tokens|maxTokens|timeout|signal\s*:)", re.I)
+
+
+@register("llm_limit")
+def llm_limit(line: str, match: Any, ctx: Dict) -> bool:
+    """`create({` 의 인자는 여러 줄에 걸친다 — 다음 8줄까지 제한 설정을 찾아본다."""
+    if _LLM_LIMIT.search(line):
+        return False
+    return not any(_LLM_LIMIT.search(ln) for ln in _next_lines(ctx, 8))
 
 
 def summary() -> Dict[str, List[str]]:
