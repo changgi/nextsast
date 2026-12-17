@@ -117,7 +117,7 @@ HIGH/CRITICAL 로 올라갔다. 두 엔진이 `rules/suppression.py` 의 **같�
 
 ### 시험
 - `tests/test_suppression.py` 신규(25건) — 표시 문법·주석/docstring 판별·두 엔진 통합·**자기탐지 상한 0건**
-- `tests/test_rule_false_positives.py` 280 → **360**(N절 13개 클래스 + O절 1개 클래스, 오탐 0 + 탐지 유지 쌍)
+- `tests/test_rule_false_positives.py` 280 → **335**(N절 13개 클래스 + O절 1개 클래스, 오탐 0 + 탐지 유지 쌍)
 - 전체 **1,394 passed · 2 skipped**(1,396 수집) · `gate_selftest` 통과 · `verify_doc_sync --gate` 4/4
 
 ## [Unreleased] — 2026-12-17 (5차) — 171룰 기준선 전환에 맞춘 심각도 조정 · CI 중복 사본 제거
