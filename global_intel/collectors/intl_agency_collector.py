@@ -65,6 +65,11 @@ from typing import Dict, Generator, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
+try:  # 선택적 의존 — 재시도 포함 JSON 요청 헬퍼(없으면 아래에서 urllib 직접 요청으로 폴백)
+    from forensic.collectors._error_handlers import safe_fetch_json
+except Exception:  # pragma: no cover
+    safe_fetch_json = None
+
 # ── 기관 카탈로그 ─────────────────────────────────────────────────────────────
 AGENCY_CATALOG: List[Dict] = [
 

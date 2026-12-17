@@ -20,7 +20,7 @@ OWASP 2025 (RC1) 주요 변경:
   - SSRF: A10→A01로 통합
 """
 from __future__ import annotations
-import json, logging, sqlite3
+import json, logging, sqlite3, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, List, Optional

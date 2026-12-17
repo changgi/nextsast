@@ -986,7 +986,7 @@ def create_app(
         try:
             from forensic import ForensicEngine
             from reports.sarif import save_forensic_sarif
-            import tempfile, os
+            import tempfile, os, json
             eng = ForensicEngine(base_dir="./forensic_data")
             findings = eng.solution.get_critical_findings(hours=168)
             with tempfile.NamedTemporaryFile(suffix=".sarif", delete=False) as t:
