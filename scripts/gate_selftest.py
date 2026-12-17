@@ -59,6 +59,7 @@ for _gates_stream in (_gates_sys.stdout, _gates_sys.stderr):
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import re
 import shutil
