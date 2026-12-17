@@ -25,13 +25,19 @@
   L1·Ultra 두 엔진이 같은 훅을 쓴다.
 
 ### 수정 — 룰
-- **`KR-GOV-KISA-1-04-XSS-001`** (1,295건) — `innerHTML = trustedHtml(html)` 처럼 **살균 래퍼**
-  (`trustedHtml`·`escapeHtml`·`escHtml`·`htmlEncode`·`sanitizeHtml`·`DOMPurify.sanitize` …)를
-  거친 값은 XSS 가 아니다(187건). 살균 안 된 변수·보간·결합은 그대로 잡는다.
+- **`KR-GOV-KISA-1-04-XSS-001`** (1,295건) — `innerHTML = escapeHtml(html)` 처럼 **실제 이스케이프·
+  살균 래퍼**(`escapeHtml`·`escHtml`·`htmlEncode`·`sanitizeHtml`·`DOMPurify.sanitize` …)를
+  거친 값은 XSS 가 아니다. 살균 안 된 변수·보간·결합은 그대로 잡는다.
+  - **`trustedHtml(...)` 은 제외하지 않는다** — 2026-12-17 확인 결과 그 함수는 이스케이프가 아니고
+    `createHTML: (html) => html` 로 문자열을 그대로 돌려주는 Trusted Types 정책이다
+    (agentic-web·reading-desk `runtime/trusted-types.js`). `innerHTML = trustedHtml(userHtml)` 는
+    진정한 XSS 이므로 남긴다(창기님 결정 (b)).
 - **`KR-GOV-KISA-4-03-EXCEPT-001`** (214건) — 빈 `catch (e) {}` 는 의도적으로 오류를 삼키는
   자리가 대부분이라 **INFO** 로 내린다(탐지는 유지, 위험 점수 가중치 0).
 - **`KR-GOV-KISA-2-09-RAND-001`** (208건) · **`ULTRA-CRYPTO-006`** — 난수 자리로 심각도를
   가른다. 예약코드·토큰·인증·세션 자리는 HIGH, UI 지터·색상·셔플·`random.Random(seed)` 은 LOW.
+  앞줄을 볼 때는 **선언 줄**(`def`·`function`·`const` …)만 본다 — 옆 함수의 `session`·`verify`
+  단어를 주워 와 엉뚱한 줄을 HIGH 로 올리던 것을 막는다.
 - **`ULTRA-BL-002`** (78건) — `os.path.exists(...)` + `open(...)` TOCTOU 는 빌드·렌더 스크립트의
   **읽기**에서 위험이 아니다. 잔액·재고 상태 변경, 임시·업로드·비밀 경로에 쓰기/삭제일 때만 남긴다.
 
@@ -46,11 +52,12 @@
 - `--prev-run` — 비교 기준 run 을 지정해 정책 효과를 분리한다.
 
 ### 시험
-- `tests/test_rule_false_positives.py` 129 → **168건**(3차 39건 추가, 살균 래퍼 XSS 회귀 1건 이동 포함).
-  결함마다 (오탐 0건 / 실제 탐지 유지) 쌍 — 배선은 "룰셋을 바꾸면 실제로 도는지"까지 고정한다.
+- `tests/test_rule_false_positives.py` 129 → **170건**(3차 41건 추가, 살균 래퍼 XSS 회귀 1건 이동 포함).
+  결함마다 (오탐 0건 / 실제 탐지 유지) 쌍 — 배선은 "룰셋을 바꾸면 실제로 도는지"까지 고정하고,
+  `trustedHtml` 이 제외 목록에 **없다**는 결정 (b) 도 시험으로 고정한다.
 
 ### 수치
-- pytest **1,202 passed · 2 skipped** (1,204 수집). 전수 재스캔·전후 수치는 아래 회차 보고 참조.
+- pytest **1,204 passed · 2 skipped** (1,206 수집). 전수 재스캔·전후 수치는 아래 회차 보고 참조.
 
 ---
 

@@ -481,26 +481,29 @@ class TestPathAndContextFilters:
 #   J. 배선  `rules.rule_set.RULE_SET` 에 171룰을 넣어도 L1 이 66룰로 돌던 문제
 # ══════════════════════════════════════════════════════════════════════════════
 class TestXssSanitizerWrapper:
-    """F. KR-GOV-KISA-1-04-XSS-001 — 살균 래퍼를 거친 값은 XSS 가 아니다."""
+    """F. KR-GOV-KISA-1-04-XSS-001 — 이스케이프·살균 래퍼를 거친 값은 XSS 가 아니다.
+
+    `trustedHtml(...)` 은 **제외하지 않는다** — 이스케이프가 아니라 문자열을 그대로 돌려주는
+    Trusted Types 정책이라(`createHTML: (html) => html`) 사용자 입력이면 진정한 XSS 다
+    (창기님 결정 (b), 2026-12-17).
+    """
 
     XSS = "KR-GOV-KISA-1-04-XSS-001"
 
     @pytest.mark.parametrize("code", [
-        'template.innerHTML = trustedHtml(html);',
-        'slot.innerHTML = trustedHtml(`<b>${name}</b>`);',
         'li.innerHTML = escapeHtml(user.name);',
         'card.innerHTML = escapeHTML(html + tail);',
         'box.innerHTML = DOMPurify.sanitize(dirty);',
         'box.innerHTML = sanitizeHtml(raw);',
-        'root.insertAdjacentHTML("beforeend", trustedHtml(modalHtml));',   # 2차 회귀에서 이동
         'w.document.write(escapeHtml(html));',
         'el.outerHTML = escHtml(tpl);',
+        'box.innerHTML = htmlEncode(payload);',
     ])
-    def test_sanitized_values_are_not_xss(self, l1, code):
+    def test_escaped_values_are_not_xss(self, l1, code):
         assert self.XSS not in l1_ids(l1, code, "a.js", "javascript")
 
-    def test_sanitized_value_on_next_line_is_not_xss(self, l1):
-        code = 'box.innerHTML =\n    trustedHtml(panel);'
+    def test_escaped_value_on_next_line_is_not_xss(self, l1):
+        code = 'box.innerHTML =\n    escapeHtml(panel);'
         assert self.XSS not in l1_ids(l1, code, "a.js", "javascript")
 
     @pytest.mark.parametrize("code", [
@@ -508,14 +511,22 @@ class TestXssSanitizerWrapper:
         'box.innerHTML = html;',                      # 살균 안 된 변수
         'box.innerHTML = "<b>" + name + "</b>";',
         'box.innerHTML = escapeHtml;',                # 호출이 아니라 참조
+        'template.innerHTML = trustedHtml(html);',    # Trusted Types 정책은 이스케이프가 아니다
+        'slot.innerHTML = trustedHtml(`<b>${name}</b>`);',
+        'root.insertAdjacentHTML("beforeend", trustedHtml(modalHtml));',
     ])
     def test_unwrapped_values_are_still_xss(self, l1, code):
         assert self.XSS in l1_ids(l1, code, "a.js", "javascript")
 
-    def test_sanitizer_mention_without_call_is_still_xss(self, l1):
-        """이름만 스친 값(`const s = trustedHtml + x`)은 살균으로 보지 않는다."""
-        code = 'box.innerHTML = trustedHtml + suffix;'
-        assert self.XSS in l1_ids(l1, code, "a.js", "javascript")
+    def test_trusted_html_is_not_treated_as_escaper(self, l1):
+        """결정 (b) 고정 — `trustedHtml` 는 제외 목록에 없다."""
+        from rules import match_filters
+        assert not match_filters._SANITIZER_CALL.match("trustedHtml(html)")
+        assert match_filters._SANITIZER_CALL.match("escapeHtml(html)")
+
+    def test_member_sanitizer_still_excluded(self, l1):
+        code = 'box.innerHTML = DOMPurify.sanitize(raw, {RETURN_TRUSTED_TYPE: true});'
+        assert self.XSS not in l1_ids(l1, code, "a.js", "javascript")
 
 
 class TestEmptyCatchIsInformational:

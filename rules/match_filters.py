@@ -199,9 +199,13 @@ _HTML_SINK = re.compile(
 # 살균(escape·sanitize) 래퍼를 거친 값 — 이미 이스케이프된 HTML 이라 XSS 로 세지 않는다.
 # 사람이 붙인 이름에 의존하는 보수적 목록이므로, 이름을 넓힐 때는 회귀 시험의
 # (오탐 0건 · 실제 탐지 유지) 쌍을 함께 늘린다.
+#
+# `trustedHtml(...)` 은 **여기 없다** — 2026-12-17 확인 결과 그 함수는 이스케이프가 아니고
+# `createHTML: (html) => html` 로 문자열을 **그대로** 돌려주는 Trusted Types 정책이다
+# (agentic-web·reading-desk `runtime/trusted-types.js`). 값을 이스케이프하지 않으므로
+# `el.innerHTML = trustedHtml(userHtml)` 는 진정한 XSS 다(창기님 결정 (b), 2026-12-17).
 _SANITIZER_CALL = re.compile(
     r"^(?:[\w$]+(?:\.[\w$]+)*\.)?(?:"
-    r"trustedHtml|trustedHTML|trusted_html|"
     r"escapeHtml|escapeHTML|escape_html|escHtml|esc_html|"
     r"htmlEscape|htmlEncode|html_encode|"
     r"sanitizeHtml|sanitizeHTML|sanitize_html|sanitizeNode|sanitize_node|"
@@ -403,11 +407,13 @@ def user_path(line: str, match: Any, ctx: Dict) -> bool:
 # ══════════════════════════════════════════════════════════════════════════════
 # 보안 난수가 필요한 자리(인증·예약·토큰) — 여기서만 HIGH 로 남긴다.
 _SEC_RAND_CTX = re.compile(
-    r"(?:예약|booking|reserv|token|nonce|otp|one[_-]?time|session|\bsid\b|"
+    r"(?:예약|booking|reserv|token|nonce|otp|one[_-]?time|session|"
     r"password|passwd|secret|api[_-]?key|auth|invit|coupon|voucher|ticket|"
     r"captcha|verif|인증|발급|cert|license|crypto|getrandomvalues|uuid|\bcode\b)",
     re.I,
 )
+# 선언 줄만 난수 문맥 창에 넣는다 — 옆 함수의 키워드를 주워 오지 않게.
+_DECL_LINE = re.compile(r"^\s*(?:export\s+)?(?:async\s+)?(?:def|function|const|let|var|class)\b", re.I)
 
 
 @register("rand_security_context")
@@ -422,11 +428,14 @@ def _severity_rand(line: str, match: Any, ctx: Dict) -> Optional[str]:
 
     2026-12-17 실측: `Math.random()` 208건 중 대부분이 UI 지터·셔플·
     `random.Random(seed)`(재현 가능한 샘플 생성)였고, 보안 난수 자리는 소수였다.
-    앞 3줄까지 보는 이유는 `def reservation_code(...)` 아래 줄에서 값이 만들어지는
-    형태를 잡기 위해서다.
+
+    값이 만드는 줄에는 키워드가 없고 **함수·변수 이름**에 있는 경우가 많아 앞줄을 보되,
+    아무 줄이나 보면 옆 함수의 `session`·`verify` 를 주워 온다. 그래서 앞줄 중
+    **선언 줄**(`def`·`function`·`const`·`let`·`var`·`class`)만 창에 넣는다.
     """
     text = match.group(0) if hasattr(match, "group") else str(match)
-    window = [text, line] + _prev_lines(ctx, 3)
+    decl = [ln for ln in _prev_lines(ctx, 4) if _DECL_LINE.search(ln)]
+    window = [text, line] + decl
     return "HIGH" if any(_SEC_RAND_CTX.search(w) for w in window) else "LOW"
 
 
