@@ -226,7 +226,14 @@ class TestSelfScanCeiling:
                  f["severity"] if isinstance(f, dict) else f.severity)
                 for f in list(l1_findings) + list(ultra_findings)]
         blocking = [r for r in rows if r[3] in ("CRITICAL", "HIGH", "MEDIUM")]
-        blocking = [r for r in blocking if (r[0].lstrip("./"), r[2]) not in self.PENDING]
+
+        def rel_of(path: str) -> str:
+            """절대경로(CI 러너)든 상대경로든 루트 기준 상대경로로 맞춘다."""
+            if os.path.isabs(path):
+                return os.path.relpath(path, root).replace("\\", "/")
+            return path.replace("\\", "/").lstrip("./")
+
+        blocking = [r for r in blocking if (rel_of(r[0]), r[2]) not in self.PENDING]
         assert not blocking, (
             "자기탐지가 다시 생겼습니다 — 의도된 예시라면 줄 끝에 `# nextsast:ignore` 를, "
             "패턴 표라면 이유를 적어 표시하십시오:\n"
