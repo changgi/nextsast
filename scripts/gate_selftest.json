@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "_note": "게이트 결함 주입 자기시험 스펙. '결함이 있을 때 빨강 / 없을 때 초록'을 한 쌍으로 둔다. 실행: python3 scripts/gate_selftest.py (scripts/ 기준 ../ 가 저장소 뿌리). 실측(2026-12-17): 룰 154(Ultra 61+28+46 + 멀티언어 19) · 테스트 1,034 통과 2 스킵.",
+  "root": "..",
+  "timeout": 600,
+  "cases": [
+    {
+      "id": "clean-rules",
+      "why": "망가뜨리지 않은 상태에서 룰 단위 시험이 초록인가",
+      "mutations": [],
+      "gate": "{py} -m pytest tests/test_rules.py -q",
+      "expect": { "exit": "zero" }
+    },
+    {
+      "id": "severity-drift",
+      "why": "규칙 심각도(CRITICAL)가 코드에서 무너지면 세계 규칙 시험이 0이 아닌 코드로 멈추는가 — 심각도는 룰 정의의 일부라 설정에 준해 변이한다",
+      "mutations": [
+        { "file": "rules/world_class/ultra_rules_engine.py", "find": "severity=Severity.CRITICAL", "replace": "severity=Severity.HIGH" }
+      ],
+      "gate": "{py} -m pytest tests/test_world_class.py -q",
+      "expect": { "exit": "nonzero", "output_has": ["failed"] }
+    },
+    {
+      "id": "missing-rule-module",
+      "why": "룰 모듈이 없어졌을 때 수치 스크립트가 '0룰'을 조용히 통과시키지 않는가",
+      "mutations": [
+        { "file": "rules/world_class/ultra_rules_part3.py", "delete": true }
+      ],
+      "gate": "{py} scripts/measure_facts.py --no-collect",
+      "expect": { "exit": "nonzero" }
+    },
+    {
+      "id": "bandit-fallback-regression",
+      "why": "bandit 을 `python -m bandit` 으로 대체 실행하지 않게 되돌리면(콘솔 바이너리 없는 환경) 통합 시험이 다시 실패로 잡히는가 — 2026-12-15 의 '1,032 통과·2 실패'가 이 구멍이었다",
+      "mutations": [
+        { "file": "sast_external/bandit_adapter.py", "find": "return [sys.executable, \"-m\", \"bandit\"]", "replace": "return [\"bandit\"]" }
+      ],
+      "gate": "{py} -m pytest tests/test_tools_integration.py -q -k bandit",
+      "expect": { "exit": "nonzero", "output_has": ["failed"] }
+    }
+  ]
+}

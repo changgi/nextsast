@@ -21,11 +21,28 @@
 |---|---|
 | 파일 | 294개 (코드·룰·테스트·문서·샘플) |
 | 코드 최대 모듈 | `api/api_server.py` 206KB (FastAPI + WebSocket, HTTP 213 + WS 2) |
-| SAST 룰 | Ultra 135 + 멀티언어 19 (24개 언어) |
+| SAST 룰 | Ultra 135(엔진 61 + 확장 28 + part3 46) + 멀티언어 19 = **154** (24개 언어) |
 | AI 에이전트 | 21개 (A1~A21, A19 = Claude API Guardian) |
-| 테스트 | 1,034 passed / 0 failed / 2 skipped (2026-12-11 실측, 1,036 수집) |
+| 테스트 | 1,034 passed / 0 failed / 2 skipped (2026-12-17 실측, 1,036 수집) |
 | CVE 소스 | 8개 통합 (NVD·CISA KEV·CIRCL·KISA KNVD·CVE.org·OSV·CVEDetails·Snyk) |
 | 컴플라이언스 | ISMS-P 2023 99개 통제 · KISA 가이드 17개 · SARIF 2.1.0 · VEX CycloneDX 1.6 |
+
+## 검증 — 수치를 코드에서 다시 잰다
+
+문서에 적는 숫자는 **`scripts/measure_facts.py` 가 유일한 출처**다. 이 스크립트는 룰 모듈을 실제로
+불러 세고, `pytest --collect-only` 로 수집 수를, `api/api_server.py` 에서 엔드포인트를 센다.
+
+```bash
+python3 scripts/measure_facts.py            # 룰 154(Ultra 61+28+46 · 멀티언어 19) · 1,036 수집 · HTTP 213 · WS 2
+python3 -m pytest tests -q                  # 1,034 passed, 2 skipped
+python3 scripts/gate_selftest.py            # 게이트 자기시험 — 결함을 넣어 실제로 멈추는지(4케이스)
+python3 scripts/verify_doc_sync.py --gate   # 문서–코드 수치 동기화(지난 값 1,031·1,032·룰 171 이 남으면 실패)
+```
+
+`scripts/gate_selftest.py` 가 확인하는 것: ① 깨끗한 상태에서 룰 시험이 초록 ② 규칙 심각도가 무너지면
+`test_world_class` 가 실패 ③ 룰 모듈이 없어지면 수치 스크립트가 «0룰»로 통과하지 않음 ④ bandit 대체
+실행(`python -m bandit`)을 되돌리면 통합 시험이 다시 실패 — 2026-12-15 의 "1,032 통과 · 2 실패"가 이
+구멍이었다(콘솔 바이너리가 PATH 에 없는데 레지스트리는 모듈 import 만 보고 «설치됨»으로 판정).
 
 ## 구성
 
@@ -44,7 +61,7 @@
 ├── forensic/ · network/ · dast/ · risk_engine/ · predictive/  # 부가 분석 모듈
 ├── sbom/ · aibom/ · vex/ · sca/       # SBOM·AI-BOM·VEX
 ├── dashboard/ · reports/ · tools/ · scripts/ · utils/
-├── tests/                 # pytest 1036 케이스 (최종 1031 passed · 5 skipped)
+├── tests/                 # pytest 1,036 수집 (최종 1,034 passed · 2 skipped)
 ├── samples/               # 취약 코드 샘플 (스캐너 자체 검증용, 가짜 키)
 ├── logs/                  # 실행 시 생성되는 DEMO 로그 (git 미추적)
 ├── ci/github-workflows/   # CI·보안 스캔·NextSAST 자체 스캔 (아래 설명)
@@ -95,7 +112,7 @@ git add .github/workflows && git commit -m "ci: enable workflows" && git push
 > **전 세계 최고 수준의 정적 애플리케이션 보안 테스팅 플랫폼**  
 > 국가기록원 기록관리교육센터 | 2026-03-15
 
-[![Tests](https://img.shields.io/badge/tests-1031%20passed-brightgreen)](tests/) 
+[![Tests](https://img.shields.io/badge/tests-1%2C034%20passed-brightgreen)](tests/) 
 [![API](https://img.shields.io/badge/API-213%20endpoints-blue)](api/api_server.py)
 [![Rules](https://img.shields.io/badge/rules-154개-orange)](rules/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](requirements.txt)
@@ -128,7 +145,7 @@ docker compose up -d
 | 지원 언어 | 24개 | Python·Java·Kotlin·Swift·Rust·TypeScript·R 등 |
 | API 엔드포인트 | 213개 | FastAPI + WebSocket |
 | AI 에이전트 | 21개 (A1~A21) | A19: Claude API Guardian |
-| 테스트 | 1031 passed, 0 failed, 5 skipped ✅ | pytest |
+| 테스트 | 1,034 passed, 0 failed, 2 skipped ✅ (semgrep·safety 미설치) | pytest |
 | CVE 소스 | 8개 통합 | NVD·CISA·CIRCL·KISA·CVE.org·OSV·CVEDetails·Snyk |
 | 역사 DB | CWE 9년·OWASP 9판본·ISMS-P 9개정 | 2003~2026 |
 | ISMS-P 2023 | 99개 통제 기준 | [isms.kisa.or.kr](https://isms.kisa.or.kr) |

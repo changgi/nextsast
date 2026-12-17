@@ -1,0 +1,120 @@
+{
+  "version": 1,
+  "updated": "2026-12-17",
+  "note": "문서에 적힌 수치의 '지금 값'과 '지난 값'. 지난 값이 현재 주장으로 남아 있으면 scripts/verify_doc_sync.py 가 잡는다. 값은 scripts/measure_facts.py 로 코드에서 다시 잰 것만 적는다(2026-12-17).",
+  "scan": [
+    "README.md",
+    "docs/**/*.md",
+    "CHANGELOG.md"
+  ],
+  "history_window_lines": 6,
+  "history_markers": [
+    "\\b20\\d{2}-\\d{2}-\\d{2}\\b",
+    "\\b20\\d{2}\\.\\s?\\d{2}\\.\\s?\\d{2}\\b",
+    "\\b20\\d{2}년\\s?\\d{1,2}월",
+    "\\b[0-9a-f]{7,40}\\b"
+  ],
+  "keep_marker": "doc-sync:keep",
+  "exempt_files": {
+    "docs/README_ORIGINAL.md": "원본 README 전문 — v7.1 공개 당시의 문장을 그대로 보존한다(현재 값은 README.md 가 말한다)"
+  },
+  "history_files": {
+    "CHANGELOG.md": "변경 기록 — 그때의 수치를 적은 이력이라 고치면 이력이 거짓이 된다"
+  },
+  "facts": [
+    {
+      "id": "rules-total",
+      "project": "nextsast",
+      "label": "Ultra 룰 수",
+      "value": "154",
+      "as_of": "2026-12-17",
+      "source": "scripts/measure_facts.py — Ultra 61(engine)+28(extended)+46(part3)=135 + 멀티언어 19 = 154 (rules/rule_set.py 66개는 KISA 세트로 총계에 넣지 않는다)",
+      "stale": [
+        "룰 171",
+        "171 룰",
+        "171 rules",
+        "Ultra 171",
+        "룰 171개"
+      ],
+      "severity": "fail",
+      "why": "2026-12-15 커밋 메시지가 '룰 171(Ultra 135)'이라 적었지만, 171 이 되는 모듈 합은 저장소에 없다(154 = 135+19). 룰 수를 쓸 때는 모듈별 합을 먼저 확인한다.",
+      "probe": {
+        "kind": "command",
+        "command": "{py} scripts/measure_facts.py --no-collect",
+        "field": "rules_total",
+        "timeout": 120
+      }
+    },
+    {
+      "id": "tests-passed",
+      "project": "nextsast",
+      "label": "pytest 통과 수",
+      "value": "1,034",
+      "as_of": "2026-12-17",
+      "source": "python3 -m pytest tests -q — 1,034 passed, 2 skipped (1,036 수집, 1분 55초)",
+      "stale": [
+        "1,031",
+        "1,032",
+        "1,033 통과"
+      ],
+      "severity": "fail",
+      "why": "1,032 통과·2 실패는 bandit 콘솔 바이너리가 PATH 에 없던 환경의 값이다. 어댑터가 `python -m bandit` 로 대체 실행하도록 고친 뒤 1,034 통과·2 스킵(선택 의존성 semgrep·safety)으로 재현된다.",
+      "measure": {
+        "command": "{py} -m pytest tests -q",
+        "pattern": "([0-9,]+) passed",
+        "timeout": 600
+      }
+    },
+    {
+      "id": "tests-collected",
+      "project": "nextsast",
+      "label": "pytest 수집 수",
+      "value": "1,036",
+      "as_of": "2026-12-17",
+      "source": "python3 -m pytest tests -q --collect-only — 1,036 tests collected",
+      "stale": [],
+      "severity": "info",
+      "why": "수집 수는 통과 수와 다르다(스킵 2). 문서에 둘을 섞어 쓰지 않는다.",
+      "probe": {
+        "kind": "command",
+        "command": "{py} scripts/measure_facts.py",
+        "field": "tests_collected",
+        "timeout": 300
+      }
+    },
+    {
+      "id": "api-http",
+      "project": "nextsast",
+      "label": "HTTP 엔드포인트",
+      "value": "213",
+      "as_of": "2026-12-17",
+      "source": "scripts/measure_facts.py — api/api_server.py 의 @app.get|post|put|delete|patch 213개",
+      "stale": [],
+      "severity": "info",
+      "why": "README 「HTTP API 213개 · WebSocket 2개」와 일치함을 확인한 지킴이다.",
+      "probe": {
+        "kind": "command",
+        "command": "{py} scripts/measure_facts.py --no-collect",
+        "field": "api_http",
+        "timeout": 120
+      }
+    },
+    {
+      "id": "api-ws",
+      "project": "nextsast",
+      "label": "WebSocket 엔드포인트",
+      "value": "2",
+      "as_of": "2026-12-17",
+      "source": "scripts/measure_facts.py — api/api_server.py 의 @app.websocket 2개",
+      "stale": [],
+      "severity": "info",
+      "why": "지킴이.",
+      "probe": {
+        "kind": "command",
+        "command": "{py} scripts/measure_facts.py --no-collect",
+        "field": "api_ws",
+        "timeout": 120
+      }
+    }
+  ]
+}

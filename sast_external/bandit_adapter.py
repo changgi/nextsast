@@ -7,7 +7,9 @@ Bandit: Python AST 기반 SAST (bestmagazine.tistory.com 기사 도구)
 from __future__ import annotations
 import json
 import logging
+import shutil
 import subprocess
+import sys
 import tempfile
 import os
 from typing import Dict, List
@@ -110,6 +112,23 @@ _ISMS_MAP = {
 }
 
 
+def _bandit_cmd() -> List[str]:
+    """bandit 실행 명령 — 콘솔 바이너리가 없으면 같은 패키지를 `python -m bandit` 로 부른다.
+
+    왜: `tools/tool_registry.py` 는 "PATH 바이너리 또는 파이썬 모듈 import" 중 하나면 «사용 가능»으로
+    본다. pip 로 설치하면 모듈은 들어오고 콘솔 스크립트가 PATH 에 없을 수 있는데(가상환경 밖 실행,
+    Windows Scripts 미등록), 이 어댑터는 늘 `bandit` 바이너리를 subprocess 로 불러 FileNotFoundError 로
+    조용히 빈 결과를 냈다. 그 결과 선택 의존성이 «있다»고 판정된 회귀 시험 2건이 실패로 남았다.
+    """
+    if shutil.which("bandit"):
+        return ["bandit"]
+    try:
+        import bandit  # noqa: F401  — 모듈이 있으면 -m 으로 같은 CLI 를 부른다
+    except ImportError:
+        return ["bandit"]  # 둘 다 없으면 그대로 시도해 FileNotFoundError 경로를 남긴다
+    return [sys.executable, "-m", "bandit"]
+
+
 class BanditAdapter:
     """Bandit Python SAST 어댑터"""
 
@@ -132,7 +151,7 @@ class BanditAdapter:
 
         _fd, out_file = tempfile.mkstemp(suffix=".json")
         os.close(_fd)
-        cmd = ["bandit", "-f", "json", "-o", out_file]
+        cmd = _bandit_cmd() + ["-f", "json", "-o", out_file]
         if recursive:
             cmd.append("-r")
         # severity: low/medium/high (소문자)
