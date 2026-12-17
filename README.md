@@ -109,9 +109,10 @@ git add .github/workflows && git commit -m "ci: enable workflows" && git push
 ## 보안·마스킹 노트
 
 - 커밋 전 전수 스캔 결과 **실제 비밀키 0건**.
-- **자기탐지 0건**(2026-12-17 6차) — 스캐너가 자기 실행 코드를 스캔해도 CRITICAL/HIGH/MEDIUM 이 나오지 않습니다.
-  (`.github/workflows/ci.yml` 두 건은 예외입니다 — 시크릿 스캔 단계·`pyflakes` 버전 고정 변경이 GitHub App 의
-  `workflows` 권한 밖이라 아직 올리지 못했습니다. 권한이 열리면 그 파일도 0건이 됩니다.)
+- **자기탐지 0건**(2026-12-18 갱신) — 스캐너가 자기 실행 코드를 스캔해도 CRITICAL/HIGH/MEDIUM 이 나오지 않습니다.
+  마지막 예외였던 `.github/workflows/ci.yml` 두 건(SBOM-NO-LOCKFILE·CI-AI-SECRET-SCAN-SKIP)도 시크릿 스캔(gitleaks)
+  단계 추가와 `pip install pyflakes==3.2.0` 고정을 올려(커밋 e95768a) 해소됐고, `tests/test_suppression.py` 의
+  예외(`PENDING`) 목록은 비었습니다 — 이제 이 파일도 다른 코드와 같은 0건 기준으로 시험합니다.
   5차까지는 484건이었고, 원인을 나눠 보니 ① 탐지 패턴·예시 문자열(지식베이스) 175건 ② 진짜 개선할 코드 265건
   ③ 규칙 자체의 결함 44건이었습니다. ①②③을 각각 **구조 분리 · 코드 수정 · 규칙 수정**으로 처리했습니다.
   `tests/test_suppression.py` 가 이 상한(0건)을 회귀 시험으로 지킵니다.

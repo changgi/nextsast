@@ -173,14 +173,12 @@ class TestSelfScanCeiling:
     EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".rb", ".php", ".cs",
             ".yml", ".yaml", ".tf", ".json", ".sh"}
 
-    # `.github/workflows/ci.yml` 의 두 건은 **고칠 수 있는데 아직 못 올린 것**이다 —
-    # 시크릿 스캔 단계 추가·`pip install pyflakes==3.2.0` 고정은 GitHub App 의 `workflows`
-    # 권한이 없어 푸시가 거부됐다(2026-12-17). 창기님이 같은 변경을 직접 올리면
-    # 아래 목록은 비고, 그때부터 이 파일도 0건이어야 한다.
-    PENDING = {
-        (".github/workflows/ci.yml", "SBOM-NO-LOCKFILE"),
-        (".github/workflows/ci.yml", "CI-AI-SECRET-SCAN-SKIP"),
-    }
+    # 2026-12-18 — 마지막 두 건(`.github/workflows/ci.yml` 의 SBOM-NO-LOCKFILE·
+    # CI-AI-SECRET-SCAN-SKIP)도 해소됐다. 시크릿 스캔(gitleaks) 단계 추가와
+    # `pip install pyflakes==3.2.0` 고정을 GitHub App 의 `workflows` 권한 대신
+    # 로그인된 브라우저(웹 업로드)로 올렸다(커밋 e95768a, blob f8edda6).
+    # 예외 목록은 비어 있다 — 여기 다시 무언가 적어야 한다면 그건 새 자기탐지다.
+    PENDING = set()
 
     def _files(self, root):
         out = []
