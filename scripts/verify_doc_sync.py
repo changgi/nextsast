@@ -95,10 +95,11 @@ def collect_files(root: pathlib.Path, patterns: list[str]) -> list[pathlib.Path]
 
 
 def _dig(node, field: str):
+    """a.b.c 경로를 따라간다. 중간에 없으면 None — 예외로 게이트를 죽이지 않는다."""
     for key in field.split("."):
-        node = node[key] if isinstance(node, dict) else None
+        node = node.get(key) if isinstance(node, dict) else None
         if node is None:
-            break
+            return None
     return node
 
 
@@ -145,11 +146,17 @@ def probe_fact(fact: dict, root: pathlib.Path, measure: bool) -> tuple[str, str]
         except subprocess.TimeoutExpired:
             return ("?", f"시간 초과 — {probe['command']}")
         out = (r.stdout or "") + (r.stderr or "")
+        if r.returncode != 0:
+            return ("?", f"{_expand(probe['command'])} → 종료코드 {r.returncode}")
         if probe.get("field"):
             try:
-                return (str(_dig(json.loads(r.stdout or "{}"), probe["field"])), _expand(probe["command"]))
+                data = json.loads(r.stdout or "{}")
             except ValueError:
-                return ("?", f"{probe['command']} — JSON 이 아니다")
+                return ("?", f"{_expand(probe['command'])} — JSON 이 아니다")
+            value = _dig(data, probe["field"])
+            if value is None:
+                return ("?", f"{_expand(probe['command'])} — {probe['field']} 없음")
+            return (str(value), _expand(probe["command"]))
         m = re.search(probe.get("pattern", r"(\d[\d,]*)"), out)
         return ((m.group(1) if m else "?"), _expand(probe["command"]))
 
