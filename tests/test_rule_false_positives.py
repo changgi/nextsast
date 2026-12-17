@@ -1082,3 +1082,119 @@ class TestGraphqlAndRedirectAndIac:
     def test_wildcard_action_is_still_reported(self, new_rules):
         assert scan_rule(new_rules, self.IAC,
                          '{"Effect":"Allow","Action":"*","Resource":"*"}', "policy.json", "iac")
+
+# ══════════════════════════════════════════════════════════════════════════════
+# L. 전수(239저장소) 171룰 측정에서 드러난 같은 결함군 — 2026-12-17 4차 보강
+#
+# 파일럿 5개 저장소에서는 보이지 않던 규칙들이 전수 측정에서 수백 건을 냈다.
+# 원인은 같다 — **`.*(?!…)` 는 줄 끝에서 보므로 항상 참**이고, **부분 문자열**은
+# 이름의 일부를 잡는다. 라우트·POST 줄만으로 "인증/CSRF 가 없다"를 단정할 수는 없다.
+# ══════════════════════════════════════════════════════════════════════════════
+class TestRouteAuthContext:
+    """L1. VIBE-AUTH-MISSING — 라우트 선언 줄마다 CRITICAL(전수 533건)."""
+
+    R = "VIBE-AUTH-MISSING"
+
+    def test_route_with_auth_middleware_is_not_missing_auth(self, new_rules):
+        code = "apiRouter.get('/records', requireAuth, (req, res) => res.json([]));\n"
+        assert not scan_rule(new_rules, self.R, code)
+
+    def test_route_with_auth_check_in_handler_is_not_missing_auth(self, new_rules):
+        code = ("app.post('/api/items', async (req, res) => {\n"
+                "  const user = await getCurrentUser(req);\n"
+                "  if (!user) return res.status(401).end();\n"
+                "  res.json(await items(user));\n"
+                "});\n")
+        assert not scan_rule(new_rules, self.R, code)
+
+    def test_many_routes_collapse_to_one(self, new_rules):
+        code = "".join(f"apiRouter.get('/r{i}', (req, res) => res.json(i));\n" for i in range(5))
+        rows = scan_rule(new_rules, self.R, code)
+        assert len(rows) == 1
+
+    def test_python_route_without_auth_is_still_reported(self, new_rules):
+        code = "@app.route('/admin', methods=['POST'])\ndef admin():\n    return 'ok'\n"
+        assert scan_rule(new_rules, self.R, code, "app.py", "python")
+
+
+class TestCsrfFileScope:
+    """L2. KR-GOV-KISA-3-04-CSRF — `app.post(` 마다 1건(전수 45건)."""
+
+    R = "KR-GOV-KISA-3-04-CSRF"
+
+    def test_file_with_csrf_guard_is_clean(self, new_rules):
+        code = ("app.use(csrfProtection);\n"
+                "app.post('/api/x', (req, res) => res.end());\n")
+        assert not scan_rule(new_rules, self.R, code)
+
+    def test_post_without_any_csrf_reports_once(self, new_rules):
+        code = ("app.post('/api/a', h1);\n"
+                "app.post('/api/b', h2);\n")
+        rows = scan_rule(new_rules, self.R, code)
+        assert len(rows) == 1
+
+
+class TestInputValidationSink:
+    """L3. NONTECHTEAM-NO-INPUT-VALID — `req.body.x` 한 줄이 곧 미검증(전수 177건)."""
+
+    R = "NONTECHTEAM-NO-INPUT-VALID"
+
+    @pytest.mark.parametrize("code", [
+        "res.json(await batchClassify(req.body.items, req.body.options));",
+        "userId: req.body.creator || 'api',",
+        "const results = vs.search(req.body.query, req.body.topK || 10);",
+    ])
+    def test_reading_body_is_not_missing_validation(self, new_rules, code):
+        assert not scan_rule(new_rules, self.R, code), code
+
+    @pytest.mark.parametrize("code", [
+        "db.query('SELECT * FROM t WHERE a=' + req.body.a);",
+        "element.innerHTML = req.body.html;",
+        "res.send(req.body.echo);",
+    ])
+    def test_body_into_dangerous_sink_is_still_reported(self, new_rules, code):
+        assert scan_rule(new_rules, self.R, code), code
+
+
+class TestModelRulesStrings:
+    """L4. AI-LLM04·AI-LLM10 — `.*(?!max_tokens)` 와 `systemPrompt="…"`."""
+
+    DOS = "AI-LLM04-MODEL-DOS"
+    THEFT = "AI-LLM10-MODEL-THEFT"
+
+    def test_call_with_max_tokens_is_not_dos(self, new_rules):
+        code = "response = client.messages.create(model=M, max_tokens=1024, messages=msgs)"
+        assert not scan_rule(new_rules, self.DOS, code, "llm.py", "python")
+
+    def test_call_without_limits_is_still_reported(self, new_rules):
+        code = "response = client.messages.create(model=M, messages=msgs)"
+        assert scan_rule(new_rules, self.DOS, code, "llm.py", "python")
+
+    def test_jsx_system_prompt_is_not_model_theft(self, new_rules):
+        code = '<AIQ title="AI 인사이트" systemPrompt="한국 공공기록관리 기관 데이터를 기반으로" />'
+        assert not scan_rule(new_rules, self.THEFT, code)
+
+    def test_weight_file_path_is_still_reported(self, new_rules):
+        assert scan_rule(new_rules, self.THEFT, "model_weights = load('ckpt/model.bin')",
+                         "train.py", "python")
+
+
+class TestGraphqlAndAuditFlag:
+    """L5. GRAPHQL-BODY-UNVALIDATED·PREDICT-CC-AUDIT-DISABLE — 부분 문자열."""
+
+    GQL = "GRAPHQL-BODY-UNVALIDATED"
+    AUDIT = "PREDICT-CC-AUDIT-DISABLE"
+
+    def test_search_api_body_query_is_not_graphql(self, new_rules):
+        assert not scan_rule(new_rules, self.GQL, "const results = vs.search(req.body.query, 10);")
+
+    def test_graphql_body_is_still_reported(self, new_rules):
+        assert scan_rule(new_rules, self.GQL,
+                         "graphql({ schema, source: req.body.query, variableValues: req.body.variables });")
+
+    def test_ensure_ascii_false_is_not_audit_disable(self, new_rules):
+        assert not scan_rule(new_rules, self.AUDIT,
+                             "json.dump(res, fp, ensure_ascii=False, indent=2)", "a.py", "python")
+
+    def test_audit_flag_off_is_still_reported(self, new_rules):
+        assert scan_rule(new_rules, self.AUDIT, "config = {'audit_logging': False}", "a.py", "python")

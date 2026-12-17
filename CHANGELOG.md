@@ -45,9 +45,9 @@
 도우미 `_file_has` · `_first_in_file` 를 더했다(`_r()` 에 `match_filter=` 인자).
 
 ### 시험
-- `tests/test_rule_false_positives.py` — 신규 105룰 결함 회귀 **81건 추가(170 → 251)**.
+- `tests/test_rule_false_positives.py` — 신규 105룰 결함 회귀 **101건 추가(170 → 271)**.
   결함마다 (오탐 0건 · 실제 탐지 유지) 쌍으로 고정한다.
-- 전체 **1,285 passed · 2 skipped**(1,287 수집) · `gate_selftest` 4/4 · `e2e_gate` 2/2 ·
+- 전체 **1,305 passed · 2 skipped**(1,307 수집) · `gate_selftest` 4/4 · `e2e_gate` 2/2 ·
   `verify_doc_sync --gate --measure` 5/5.
 
 ## [Unreleased] — 2026-12-17 (3차) — 살균 래퍼·난수 문맥·TOCTOU + L1 룰셋 배선 수정

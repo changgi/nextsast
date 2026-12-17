@@ -92,7 +92,9 @@ RULES_V5_EXT += [
     _r("GRAPHQL-BODY-UNVALIDATED",
        "GraphQL 쿼리 입력값 미검증 — Injection 위험",
        "HIGH", 8.1,
-       {"javascript": [r"req\.body\.query", r"request\.body\.query"]},
+       # 검색 API 의 `req.body.query` 가 그대로 걸렸다(전수 14건). GraphQL 문맥을 함께 요구한다.
+       {"javascript": [r"req\.body\.(?:query|variables|operationName)[^\n]*(?:graphql|operationName|variables|schema)",
+                       r"request\.body\.(?:query|variables)[^\n]*(?:graphql|operationName|variables|schema)"]},
        owasp="A04:2025 - Injection", cwe=["CWE-20"],
        category="GraphQL API 보안"),
 
@@ -467,8 +469,13 @@ RULES_V5_EXT += [
     _r("NONTECHTEAM-NO-INPUT-VALID",
        "비기술 부서 Vibe 코드 — 입력 검증 없는 API",
        "HIGH", 8.0,
-       {"python": [r"request\.args\.get\((?![\s\S]{0,50}validate|[\s\S]{0,50}sanitize)"],
-        "javascript": [r"req\.body\.\w+(?![\s\S]{0,30}validate|[\s\S]{0,30}joi)"]},
+       # 2026-12-17 전수: `req\.body\.\w+` 한 줄이 곧 '검증 없음'이라 177건이 나왔다.
+       # 값이 **위험한 자리**(쿼리·실행·HTML)로 바로 들어가는 줄만 본다.
+       {"python": [r"(?:execute|executemany|text|raw)\s*\([^)\n]*request\.(?:args|form|json)\.get",
+                  r"(?:os\.system|subprocess\.\w+|eval)\s*\([^)\n]*request\.(?:args|form|json)"],
+        "javascript": [r"(?:query|execute|exec|eval|execSync|spawn|innerHTML|insertAdjacentHTML|document\.write)"
+                      r"\s*[=(]\s*[^;\n]*req\.body\.\w+",
+                      r"res\.(?:send|json)\s*\(\s*req\.body"]},
        owasp="A04:2025 - Injection", cwe=["CWE-20"],
        category="비기술부서 Vibe Coding 가드레일"),
 
@@ -503,7 +510,8 @@ RULES_V5_EXT += [
     _r("PREDICT-CC-AUDIT-DISABLE",
        "CC인증 감사 비활성화 위험",
        "HIGH", 7.0,
-       {"all": [r"audit.*=.*False", r"audit_trail.*off"]},
+       # `audit.*=.*False` 는 `ensure_ascii=False`·`deep: bool = False` 까지 잡았다(전수 8건).
+       {"all": [r"['\"]?audit[_-]?(?:enabled|enabled_flag|logging|log|trail)\w*['\"]?\s*[:=]\s*['\"]?(?:false|False|off|disabled|none)\b"]},
        category="예측형 컴플라이언스"),
 
     _r("PREDICT-SHADOW-RAPID",
@@ -628,10 +636,12 @@ RULES_V5_EXT += [
        category="KISA 보안 기능"),
 
     _r("KR-GOV-KISA-3-04-CSRF","크로스 사이트 요청 위조(CSRF) — CSRF 토큰 없음","HIGH",8.0,
-       {"python":[r"@app\.route\s*\(.*methods.*POST.*\)(?![\s\S]{0,100}csrf|[\s\S]{0,100}token)"],
-        "javascript":[r"app\.post\s*\(.*(?![\s\S]{0,50}csrf|[\s\S]{0,50}xsrf|[\s\S]{0,50}token)"]},
+       # `app\.post\(.*(?![^\n]{0,50}csrf)` 는 `.*` 가 줄을 다 먹은 뒤라 항상 참 → POST 라우트 45건.
+       # 라우트 줄만 잡고, 파일 어디에도 CSRF 방어가 없을 때 파일당 1건만 남긴다(csrf_guard).
+       {"python":[r"@app\.route\s*\([^)\n]*methods[^)\n]*POST"],
+        "javascript":[r"\b(?:app|router)\s*\.\s*post\s*\("]},
        owasp="A01:2025 - Broken Access Control",cwe=["CWE-352"],
-       category="KISA 보안 기능"),
+       category="KISA 보안 기능", match_filter="csrf_guard"),
 
     _r("KR-GOV-KISA-4-01-ERROR-INFO","오류 메시지를 통한 정보 노출 — 스택 트레이스·DB 오류 노출","HIGH",7.5,
        {"python":[r"return.*traceback|return.*str\(e\)|except.*return.*exception",

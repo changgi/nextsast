@@ -49,9 +49,9 @@
       "id": "tests-passed",
       "project": "nextsast",
       "label": "pytest 통과 수",
-      "value": "1,285",
+      "value": "1,305",
       "as_of": "2026-12-17",
-      "source": "python3 -m pytest tests -q — 1,285 passed, 2 skipped (1,287 수집). 4차: 신규 105룰 정규식 결함 21종 정리 후",
+      "source": "python3 -m pytest tests -q — 1,305 passed, 2 skipped (1,307 수집). 4차: 신규 105룰 정규식 결함 30종 정리 후",
       "stale": [
         "1,031",
         "1,032",
@@ -87,7 +87,9 @@
         "1,206 수집",
         "1,206",
         "1,281",
-        "1,283"
+        "1,283",
+        "1,285",
+        "1,287"
       ],
       "severity": "fail",
       "why": "1,032 통과·2 실패는 bandit 콘솔 바이너리가 PATH 에 없던 환경의 값이다. 어댑터가 `python -m bandit` 로 대체 실행하도록 고친 뒤 1,034 통과·2 스킵(선택 의존성 semgrep·safety)으로 재현된다.",
@@ -101,14 +103,15 @@
       "id": "tests-collected",
       "project": "nextsast",
       "label": "pytest 수집 수",
-      "value": "1,287",
+      "value": "1,307",
       "as_of": "2026-12-17",
-      "source": "python3 -m pytest tests -q --collect-only — 1,287 tests collected",
+      "source": "python3 -m pytest tests -q --collect-only — 1,307 tests collected",
       "stale": [
         "1,165",
         "1,204",
         "1,206",
-        "1,283"
+        "1,283",
+        "1,287"
       ],
       "severity": "info",
       "why": "수집 수는 통과 수와 다르다(스킵 2). 문서에 둘을 섞어 쓰지 않는다.",

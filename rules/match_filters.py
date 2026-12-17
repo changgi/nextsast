@@ -589,6 +589,8 @@ def server_process(line: str, match: Any, ctx: Dict) -> bool:
     """
     if not _file_has(ctx, _SERVER_BOOT.pattern):
         return False
+    if re.search(r"\.close\s*\(", line):      # `server.close(() => process.exit(0))`
+        return False
     return _first_in_file(ctx, r"process\.exit\s*\(\s*[01]\s*\)")
 
 
@@ -690,6 +692,62 @@ def cred_egress(line: str, match: Any, ctx: Dict) -> bool:
     if not _CRED_READ.search(line):
         return False
     return any(_CRED_EGRESS.search(ln) for ln in _next_lines(ctx, 3))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑲ 라우트 인증 — VIBE-AUTH-MISSING
+# ══════════════════════════════════════════════════════════════════════════════
+# "이 라우트에 인증이 없다"는 **한 줄로 알 수 없다**(핸들러 본문·미들웨어 목록을 봐야 한다).
+# 2026-12-17 전수(239저장소) 171룰 측정에서 `app.get('/x', (req, res) =>` 한 줄이
+# CRITICAL 533건으로 나왔다. 핸들러 주변을 보고 판단하되, 판단이 서지 않으면 파일당 1건만 남긴다.
+_AUTH_TOKEN = re.compile(
+    r"(?:\bauth\w*|\bjwt\b|\bsession\b|requireAuth|authenticate|authorize|isAdmin|"
+    r"ensureLoggedIn|login_required|\bcurrent_user\b|currentUser|getCurrentUser|getUser|"
+    r"get_current_user|Depends\s*\(|api[_-]?key|\bbearer\b|verifyToken|checkAuth|"
+    r"req\.user|request\.user|\bgate\b|\bsign\s*-?\s*in\b)",
+    re.I,
+)
+_ROUTE_LINE = re.compile(
+    r"(?:app|router|apiRouter|server|fastify|route)\s*\.\s*(?:get|post|put|patch|delete)\s*\("
+    r"|@(?:app|router|bp|blueprint)\s*\.\s*(?:route|get|post|put|patch|delete)\s*\(",
+    re.I,
+)
+
+
+@register("route_auth")
+def route_auth(line: str, match: Any, ctx: Dict) -> bool:
+    """라우트 줄·핸들러 앞뒤 12줄 안에 인증 근거가 있으면 세지 않는다.
+
+    판단 근거가 없으면 **파일당 1건**만 남긴다(라우트 40개 → 1건). 라우트별 인증 여부는
+    파일 전체·다중 파일 흐름을 보는 L2/에이전트 몫이다(5차 후보).
+    """
+    if _AUTH_TOKEN.search(line):
+        return False
+    lines, idx = _ctx_lines(ctx)
+    if not lines or idx is None:
+        return True
+    for ln in lines[idx + 1: idx + 13]:
+        if _AUTH_TOKEN.search(ln):
+            return False
+        if _ROUTE_LINE.search(ln):      # 다음 라우트가 시작되면 이 핸들러는 끝났다
+            break
+    return _first_in_file(ctx, _ROUTE_LINE.pattern)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑳ CSRF 보호 — KR-GOV-KISA-3-04-CSRF
+# ══════════════════════════════════════════════════════════════════════════════
+_CSRF_TOKEN = re.compile(r"(?:csrf|xsrf|samesite|doublecsrftoken|csurf)", re.I)
+
+
+@register("csrf_guard")
+def csrf_guard(line: str, match: Any, ctx: Dict) -> bool:
+    """파일 어디에도 CSRF 방어가 없을 때, POST 라우트 파일당 1건."""
+    if _CSRF_TOKEN.search(line):
+        return False
+    if _file_has(ctx, _CSRF_TOKEN.pattern):
+        return False
+    return _first_in_file(ctx, r"\b(?:app|router)\s*\.\s*post\s*\(")
 
 
 def summary() -> Dict[str, List[str]]:

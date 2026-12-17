@@ -130,9 +130,8 @@ RULES_V5: List[Dict] = [
         },
         "patterns": {
             "python": [
-                r'client\.(?:completions|messages)\.create.*(?!max_tokens|timeout)',
-                r'openai\.ChatCompletion\.create(?!.*max_tokens)',
-                r'anthropic.*messages\.create(?!.*max_tokens)',
+                r'(?:client|anthropic|openai)\.(?:\w+\.)?(?:completions|messages|create)?[\w.]*\.create\s*\((?![^\n]*(?:max_tokens|max_output_tokens|timeout))',
+                r'openai\.ChatCompletion\.create\((?![^\n]*max_tokens)',
             ],
             "javascript": [
                 r'openai\.chat\.completions\.create\s*\(\s*\{(?![\s\S]{0,200}max_tokens)',
@@ -191,7 +190,7 @@ RULES_V5: List[Dict] = [
         "patterns": {
             "python": [
                 r'prompt[^\n]*(?:ssn|social.security|주민등록|passport|여권번호)',
-                r'(?:messages|content)[^\n]*(?:password|api_key|secret_key|private_key)',
+                r'(?:messages|prompt|system_prompt|\bllm\b)[^\n]*(?:password|api_key|secret_key|private_key)',
                 # `f"... {secret} ..."` 는 '비밀기록물 건수' 같은 변수도 걸렸다(2026-12-17 파일럿 6건).
                 # LLM 입력을 보내는 줄에서, 자격증명 이름이 함께 있을 때만 본다.
                 r'(?:prompt|system_prompt|messages|llm|chat)[^\n]*[{(](?:password|api_key|secret_key|private_key|ssn|주민등록|주민번호)',
@@ -316,13 +315,13 @@ RULES_V5: List[Dict] = [
         },
         "patterns": {
             "python": [
-                r'system_prompt\s*=\s*["\'].*["\'](?!.*os\.environ|.*getenv)',
-                r'model_weights\s*=.*(?!.*encrypted|.*secure)',
-                r'torch\.save\s*\(.*model.*["\'].*\.pt["\']',
+                # 시스템 프롬프트 문자열은 앱 로직이지 모델 가중치 도용이 아니다(전수 31건 오탐).
+                # 가중치 경로·직렬화 자리만 본다.
+                r'(?:model_weights|state_dict)\s*=\s*[^\n]*["\'][^"\']*\.(?:pt|pth|bin|safetensors|ckpt)["\']',
+                r'torch\.save\s*\([^\n]*model[^\n]*["\'][^"\']*\.(?:pt|pth|bin|safetensors)["\']',
             ],
             "javascript": [
-                r'systemPrompt\s*=\s*["`].*["`](?!.*process\.env)',
-                r'modelConfig\s*=\s*\{.*secret.*["\'][^"\']+["\']',
+                r'modelConfig\s*=\s*\{[^\n]*(?:secret|apiKey|token)[^\n]*["\'][^"\']+["\']',
             ],
         },
     },
@@ -348,17 +347,19 @@ RULES_V5: List[Dict] = [
             "fix_guide": "모든 API 엔드포인트에 인증 미들웨어를 추가하십시오. JWT, OAuth2, API Key 인증 중 하나를 적용하십시오.",
             "references": ["https://owasp.org/Top10/2025/"],
         },
+        # 2026-12-17 전수 측정: JS 패턴 `app\.(get|post…)\([^,]+, (req|request)` 가
+        # **라우트 선언 줄마다** CRITICAL 을 냈다(239저장소 533건). 인증 여부는 그 줄만으로
+        # 알 수 없으므로, 라우트 줄만 잡고 문맥 필터(route_auth)가 핸들러 앞뒤 12줄에서
+        # 인증 근거를 찾아 걷어낸다(근거가 없으면 파일당 1건).
         "patterns": {
             "python": [
-                r'@app\.route\s*\(.*\)\s*\n(?!.*@login_required|.*@jwt_required|.*@auth)',
-                r'@router\.(?:get|post|put|delete)\s*\(.*\)\s*\nasync def.*\((?!.*token|.*current_user)',
-                r'def\s+(?:get|post|put|delete|patch)_\w+\s*\(.*request.*\):\s*\n(?!.*auth)',
+                r'@(?:app|router|bp)\.(?:route|get|post|put|patch|delete)\s*\(',
             ],
             "javascript": [
-                r'router\.(?:get|post|put|delete)\s*\([^,]+,\s*(?:async\s+)?\([^)]*\)\s*=>(?![\s\S]{0,100}auth)',
-                r'app\.(?:get|post|put|delete)\s*\([^,]+,\s*(?:async\s+)?(?:req|request)',
+                r'(?:app|router|apiRouter|server|fastify)\s*\.\s*(?:get|post|put|patch|delete)\s*\(\s*[\'"]',
             ],
         },
+        "match_filter": "route_auth",
     },
 
     {
