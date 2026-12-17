@@ -713,11 +713,20 @@ class TestErrorInfoAlternation:
 
     @pytest.mark.parametrize("code", [
         "console.error('요청 실패', req);",
-        "console.error(err.message, res.statusCode);",
+        "console.error(err.message, res);",
         "console.warn(req.url);",
     ])
     def test_request_response_object_is_still_reported(self, new_rules, code):
         assert scan_rule(new_rules, self.R, code), code
+
+    @pytest.mark.parametrize("code", [
+        "console.warn(`[position-guide] ${path} → HTTP ${res.status}`);",
+        "console.warn(`[API soft failure] ${url} → HTTP ${res.status}`);",
+        "console.warn('ok', res.ok);",
+    ])
+    def test_status_code_log_is_not_a_leak(self, new_rules, code):
+        """상태 코드(`res.status`)를 찍는 것은 응답 본문·헤더 노출이 아니다."""
+        assert not scan_rule(new_rules, self.R, code), code
 
 
 class TestXXSSIsNotADuplicateOfXSS001:
@@ -832,6 +841,12 @@ class TestMcpAuditLogPerFile:
                 "@mcp.tool()\ndef b():\n    pass\n")
         rows = scan_rule(new_rules, self.R, code, "server.py", "python")
         assert len(rows) == 1
+
+    def test_prose_mention_of_server_tool_is_not_registration(self, new_rules):
+        """2026-12-17 파일럿 잔여 1건 — 문서 문자열 `4) MCP 도구 수(route.js의 server.tool 수)`."""
+        code = ('4) MCP 도구 수(route.js의 server.tool 수) → __TOOLS__ — 도구를 더하면 배지가 따라온다.\n'
+                'print(1)\n')
+        assert not scan_rule(new_rules, self.R, code, "docs/promo/make.py", "python")
 
 
 class TestCiSecretScanStep:

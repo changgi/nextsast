@@ -126,8 +126,8 @@ RULES_V5_EXT += [
        "HIGH", 7.5,
        # `server.tool(` 마다 1건이라 도구 34개 → 34건이었다(2026-12-17 파일럿).
        # 파일 단위 신호로 본다 — 감사 로그가 파일 어딘가에 있으면 통과, 없으면 1건.
-       {"python": [r"@?mcp\.tool|server\.tool"],
-        "javascript": [r"server\.tool\s*\("]},
+       {"python": [r"@mcp\.tool", r"\b(?:server|mcp)\.tool\s*\("],
+        "javascript": [r"\b(?:server|mcp)\.tool\s*\("]},
        cwe=["CWE-532"], category="MCP 오케스트레이션 보안", match_filter="mcp_audit_log"),
 
     _r("MCP-DATA-EXFIL",
@@ -642,7 +642,8 @@ RULES_V5_EXT += [
                        # `(console.error.*req)|(res)` 로 읽혀 **res 가 들어간 아무 줄**
                        # (results·preset·address·aria-pressed)이 걸렸다. 요청·응답 객체를
                        # 통째로 찍는 줄만 보도록 단어 경계를 넣는다.
-                       r"console\.(?:error|warn)\s*\([^)\n]*\b(?:req|res)\b"]},
+                       r"console\.(?:error|warn)\s*\([^)\n]*\b(?:req|res)\b"
+                       r"(?!\s*\.\s*(?:status|statusText|ok)\b)"]},
        owasp="A05:2025 - Security Misconfiguration",cwe=["CWE-209","CWE-200"],
        category="KISA 에러 처리"),
 
