@@ -24,7 +24,7 @@ on:
         default: "."
 
 env:
-  PYTHON_VERSION: "3.11"
+  PYTHON_VERSION: "3.12"
   MIN_SEVERITY: ${{ github.event.inputs.severity || 'HIGH' }}
   SCAN_PATH: ${{ github.event.inputs.scan_path || '.' }}
 
@@ -75,7 +75,7 @@ jobs:
     needs: lint
     strategy:
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.12"]        # 3.12 필수 — 일부 모듈(ci_integrator·html_report 등)이 PEP 701 f-string 문법 사용
       fail-fast: false
 
     steps:
@@ -109,7 +109,7 @@ jobs:
 
       - name: 커버리지 업로드
         uses: codecov/codecov-action@v4
-        if: matrix.python-version == '3.11'
+        if: matrix.python-version == '3.12'
         with:
           file: coverage.xml
           flags: unittests
