@@ -76,3 +76,7 @@ config.secret.*
 
 # ── 실행 산출물 (포렌식·자산 DB) ─────────────────────────────────────────────
 forensic_data/
+
+# 관문 보고서 — e2e_gate.py --json 이 만드는 생성물(이슈 초안 포함)
+reports/e2e.json
+reports/issues/
