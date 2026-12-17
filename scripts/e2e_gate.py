@@ -66,7 +66,7 @@ import urllib.error
 import urllib.request
 
 DEFAULT_SPEC_NAME = "e2e_gate.json"
-UA = "Mozilla/5.0 (compatible; ai-dev-toolkit-e2e-gate/1.0)"
+UA = "ai-dev-toolkit-e2e-gate/1.0 (+https://changgi.archives.ai.kr)"  # 브라우저 위장 금지 — 거부(403)는 우회하지 않고 실패로 남긴다
 
 
 # ── 스펙 ────────────────────────────────────────────────────────────────

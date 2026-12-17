@@ -6,7 +6,10 @@
   "timeout": 300,
   "issue": {
     "repo": "changgi/nextsast",
-    "labels": ["gate", "e2e"]
+    "labels": [
+      "gate",
+      "e2e"
+    ]
   },
   "checks": [
     {
@@ -14,15 +17,31 @@
       "kind": "http",
       "why": "배포된 쇼케이스 사이트가 실제로 열리는가",
       "url": "https://nextsast.archives.ai.kr/",
-      "requires": ["network"],
-      "expect": { "status": 200, "contains": ["NextSAST"], "min_bytes": 20000, "max_seconds": 20 }
+      "requires": [
+        "network"
+      ],
+      "expect": {
+        "status": 200,
+        "contains": [
+          "NextSAST"
+        ],
+        "min_bytes": 20000,
+        "max_seconds": 20
+      },
+      "headers": {
+        "User-Agent": "NextSAST-e2e/1.0 (+https://nextsast.archives.ai.kr)"
+      }
     },
     {
       "id": "cli-scan",
       "kind": "cli",
       "why": "샘플 취약 코드 한 파일이 스캔 → JSON 보고서 → 취약점 목록까지 가는가",
       "command": "{py} -c \"import subprocess,sys,glob,json;r=subprocess.run([sys.executable,'main.py','scan','--path','samples/vulnerable_app.go','--report','json','--output-dir','{tmp}/out','--no-color','--quiet'],capture_output=True,text=True);fs=sorted(glob.glob('{tmp}/out/nextsast_*.json'));print('rc',r.returncode,'reports',len(fs));d=json.load(open(fs[0]));n=len(d['findings']);print('findings',n);sys.exit(0 if (fs and n>0) else 1)\"",
-      "expect": { "exit": 0, "pattern": "findings [1-9]\\d*", "max_seconds": 240 }
+      "expect": {
+        "exit": 0,
+        "pattern": "findings [1-9]\\d*",
+        "max_seconds": 240
+      }
     }
   ]
 }
