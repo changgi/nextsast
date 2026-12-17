@@ -36,7 +36,8 @@
         { "file": "sast_external/bandit_adapter.py", "find": "return [sys.executable, \"-m\", \"bandit\"]", "replace": "return [\"bandit\"]" }
       ],
       "gate": "{py} -m pytest tests/test_tools_integration.py -q -k bandit",
-      "expect": { "exit": "nonzero", "output_has": ["failed"] }
+      "expect": { "exit": "nonzero", "output_has": ["failed"] },
+      "requires": ["module:bandit"]
     }
   ]
 }

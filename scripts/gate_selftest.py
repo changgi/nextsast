@@ -202,6 +202,43 @@ def judge(expect: dict, rc: int, out: str, seconds: float) -> list[str]:
     return problems
 
 
+def requirement_missing(req: str, root: pathlib.Path) -> str | None:
+    """요구가 충족되지 않으면 이유 한 줄, 충족되면 None. 판정할 수 없는 케이스를 실패로 만들지 않는다."""
+    if req.startswith("command:"):
+        prog = req.split(":", 1)[1]
+        return None if shutil.which(prog) else f"`{prog}` 없음"
+    if req.startswith("module:"):
+        name = req.split(":", 1)[1]
+        try:
+            import importlib.util
+            return None if importlib.util.find_spec(name) else f"파이썬 모듈 `{name}` 없음"
+        except (ImportError, ValueError):
+            return f"파이썬 모듈 `{name}` 확인 불가"
+    if req.startswith("file:"):
+        rel = req.split(":", 1)[1]
+        return None if (root / rel).exists() else f"`{rel}` 없음"
+    if req.startswith("env:"):
+        name = req.split(":", 1)[1]
+        return None if os.environ.get(name) else f"환경변수 `{name}` 없음"
+    if req == "network":
+        try:
+            import urllib.request
+            urllib.request.urlopen("https://example.com", timeout=8).read(64)
+            return None
+        except Exception as exc:  # pragma: no cover
+            return f"네트워크 없음({exc})"
+    return f"모르는 요구 `{req}`"
+
+
+def case_missing(case: dict, root: pathlib.Path) -> list[str]:
+    out = []
+    for req in case.get("requires") or []:
+        why = requirement_missing(req, root)
+        if why:
+            out.append(why)
+    return out
+
+
 def run_cases(spec: dict, root: pathlib.Path, only: str | None, keep: bool,
               default_timeout: int) -> list[dict]:
     results = []
@@ -209,6 +246,12 @@ def run_cases(spec: dict, root: pathlib.Path, only: str | None, keep: bool,
     for case in spec["cases"]:
         cid = case.get("id") or case["gate"]
         if only and only != cid:
+            continue
+        missing = case_missing(case, root)
+        if missing:
+            results.append({"case": cid, "why": case.get("why", ""), "ok": False,
+                            "state": "skip", "gate": case["gate"], "rc": None, "seconds": 0.0,
+                            "mutations": [], "problems": missing, "tail": []})
             continue
         backups: dict = {}
         mutations = case.get("mutations") or []
@@ -230,6 +273,7 @@ def run_cases(spec: dict, root: pathlib.Path, only: str | None, keep: bool,
         problems += [f"원복: {p}" for p in restore_problems]
         results.append({
             "case": cid, "why": case.get("why", ""), "ok": not problems,
+            "state": "pass" if not problems else "fail",
             "gate": case["gate"], "rc": rc, "seconds": round(seconds, 1),
             "mutations": applied, "problems": problems,
             "tail": [l for l in out.strip().splitlines() if l.strip()][-3:],
@@ -242,7 +286,7 @@ def run_cases(spec: dict, root: pathlib.Path, only: str | None, keep: bool,
 
 
 def print_case(r: dict) -> None:
-    mark = "PASS" if r["ok"] else "FAIL"
+    mark = {"pass": "PASS", "fail": "FAIL", "skip": "SKIP"}[r.get("state", "pass" if r["ok"] else "fail")]
     print(f"  [{mark}] {r['case']}  ({r['rc']}, {r['seconds']}s)")
     if r["why"]:
         print(f"         왜: {r['why']}")
@@ -250,7 +294,7 @@ def print_case(r: dict) -> None:
         print(f"         변이: {m}")
     for p in r["problems"]:
         print(f"         ✗ {p}")
-    if not r["ok"]:
+    if not r["ok"] and r.get("state") != "skip":
         for line in r["tail"]:
             print(f"         | {line[:160]}")
 
@@ -319,6 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--list", action="store_true", help="케이스 목록만")
     ap.add_argument("--json", default=None, help="결과 JSON 저장")
     ap.add_argument("--keep", action="store_true", help="실패해도 변이를 남긴다(디버깅)")
+    ap.add_argument("--strict", action="store_true", help="건너뜀이 하나라도 있으면 실패로 처리")
     ap.add_argument("--selftest", action="store_true", help="하네스 자체 시험")
     args = ap.parse_args(argv)
 
@@ -344,21 +389,28 @@ def main(argv: list[str] | None = None) -> int:
     for r in results:
         print_case(r)
 
-    failed = [r for r in results if not r["ok"]]
-    passed = [r for r in results if r["ok"]]
-    print(f"\n결과: 통과 {len(passed)} · 실패 {len(failed)}")
+    failed = [r for r in results if r.get("state", "pass" if r["ok"] else "fail") == "fail"]
+    skipped = [r for r in results if r.get("state") == "skip"]
+    passed = [r for r in results if r.get("state", "pass" if r["ok"] else "fail") == "pass"]
+    print(f"\n결과: 통과 {len(passed)} · 실패 {len(failed)} · 건너뜀 {len(skipped)}")
     if dirty:
         print(f"\n⚠ {dirty}")
     for r in failed:
         print(f"  실패 — {r['case']}: {', '.join(r['problems'])}")
+    for r in skipped:
+        print(f"  건너뜀 — {r['case']}: {', '.join(r['problems'])} (통과로 세지 않았다)")
 
     if args.json:
         out = pathlib.Path(args.json)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps({"root": str(root), "spec": spec_path.name, "results": results,
-                                   "passed": len(passed), "failed": len(failed), "dirty": dirty},
+                                   "passed": len(passed), "failed": len(failed),
+                                   "skipped": len(skipped), "dirty": dirty},
                                   ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"보고서: {out}")
+    if skipped and args.strict:
+        print("\n--strict: 건너뜀이 있어 실패로 처리한다.")
+        return 1
     return 1 if (failed or dirty) else 0
 
 
