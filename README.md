@@ -2,6 +2,11 @@
 
 > 🔗 **쇼케이스 사이트**: https://nextsast.archives.ai.kr/ · 저장소는 **public** 입니다.
 
+**누가 왜 쓰나** — 보안 담당자가 릴리스 전에 코드를 손으로 훑는 대신, **24개 언어를 한 번에 훑어**
+CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관리교육센터 실무용으로 시작해 지금은
+공개 저장소(룰 154 · API 213 · 테스트 1,034)로 서 있습니다.
+**성분(어떻게 쟀나)** 은 바로 아래 「검증」과 문서 맨 아래 「성분 — 이 숫자는 어떻게 쟀나」에 있습니다.
+
 **정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · HTTP API 213개 · WebSocket 2개 · AI 에이전트 21개 · 테스트 1,034 통과(2 스킵).
 원래 국가기록원 기록관리교육센터 실무용으로 개발된 뒤 v7.1까지 확장되었습니다.
 
@@ -314,6 +319,23 @@ GITHUB_TOKEN=ghp_...
 ```
 
 ---
+
+## 성분 — 이 숫자는 어떻게 쟀나
+
+| 성분 | 지금 값 | 재는 것 | 명령 |
+|---|---|---|---|
+| SAST 룰 | **154** (Ultra 135 = 엔진 61+확장 28+part3 46 · 멀티언어 19) | 룰 모듈을 실제로 불러 센다(옛 커밋 메시지의 171 은 근거를 찾지 못했다) | `python3 scripts/measure_facts.py` |
+| pytest | **1,034 passed · 2 skipped** (1,036 수집) | 실제 실행 | `python3 -m pytest tests -q` |
+| HTTP·WS 엔드포인트 | **213 · 2** | `api/api_server.py` 에서 센다 | `python3 scripts/measure_facts.py` |
+| 게이트 자기시험 | **4/4** | 룰 심각도·모듈 삭제·bandit 대체 실행을 일부러 깨서 게이트가 멈추는가 | `python3 scripts/gate_selftest.py` |
+| 문서–코드 수치 동기화 | **어긋남 0** | 지난 표기(옛 테스트 수·옛 룰 수)가 현재 주장으로 남아 있으면 실패 | `python3 scripts/verify_doc_sync.py --gate` |
+| **E2E 배포 관문** | **2/2** | 쇼케이스 HTTP 200 · 샘플 파일 스캔 → JSON 보고서 → 취약점 목록(75초) | `python3 scripts/e2e_gate.py` |
+
+```bash
+python3 scripts/e2e_gate.py --json reports/e2e.json
+```
+
+E2E 는 네트워크가 없으면 쇼케이스 check 를 **건너뜀**으로 남깁니다(통과로 세지 않음 — `--strict` 면 실패).
 
 ## 📅 버전 이력
 

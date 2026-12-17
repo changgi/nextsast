@@ -25,6 +25,10 @@ test:
 	@echo "[INFO] 전체 테스트 실행..."
 	$(PYTHON) -m pytest tests/ -q --tb=short
 
+e2e:
+	@echo "[INFO] E2E 배포 관문 — 쇼케이스 HTTP · 샘플 스캔 왕복"
+	$(PYTHON) scripts/e2e_gate.py --json reports/e2e.json
+
 test-api:
 	@echo "[INFO] API 실제 동작 테스트 (38개)..."
 	$(PYTHON) scripts/test_api_live.py
