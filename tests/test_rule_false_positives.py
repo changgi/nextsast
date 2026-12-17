@@ -1,0 +1,223 @@
+"""
+tests/test_rule_false_positives.py — 오탐 회귀 시험 (2026-12-17 전수 스캔에서 실측한 5대 결함)
+
+배경
+  `changgi` 저장소 239개를 NextSAST 로 전수 스캔했더니 22,562건이 나왔고, 실제 파일·줄을
+  열어 확인한 결과 **도구 쪽 결함 5가지**가 드러났다(오탐 34% + 확정 오탐 30.7%).
+
+  ① `ULTRA-KR-002`  — `DES\\s*\\(` 가 단어 경계 없이 `includes(` 안의 `des(` 에 매칭
+  ② `ULTRA-GOV-004` — `sign` 이 design·signal·assign·signature 에, `결재`·`승인` 이 법령 설명문에 매칭
+  ③ `ULTRA-PII-KR-005` — 계좌번호 정규식이 `z-index:2147483000` 같은 숫자열을 전부 계좌번호로 봄
+  ④ `ULTRA-SC-002`  — GitHub Actions 의 **정답** 패턴 `${{ secrets.X }}` 를 유출로 판정
+  ⑤ 언어 필터 미적용 — C/C++ 전용 `ULTRA-MEM-002` 가 `.mjs`/`.js` 의 `delete obj.prop` 에 적중
+
+  이 파일은 결함마다 **오탐 0건**과 **실제 취약 샘플 탐지 유지**를 한 쌍으로 고정한다.
+  (한쪽만 있으면 룰을 지워도, 룰을 전부 잡게 만들어도 초록이 된다.)
+"""
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+
+
+@pytest.fixture(scope="module")
+def engine():
+    from rules.world_class import get_ultra_engine
+    return get_ultra_engine()
+
+
+def ids(findings):
+    return {f["rule_id"] for f in findings}
+
+
+def scan(engine, code, language="python", filepath="sample.py"):
+    return ids(engine.scan_text(code, language, filepath))
+
+
+# ══ ① ULTRA-KR-002 — 금지 암호 알고리즘 (DES) ══════════════════════════════════
+class TestKR002DesWordBoundary:
+    def test_includes_is_not_des(self, engine):
+        """includes( 안의 des( 는 DES 사용이 아니다 — 2026-12-17 accesscheck 실측 오탐."""
+        code = 'if (!["input","select","textarea"].includes(el.tag)) continue;'
+        assert "ULTRA-KR-002" not in scan(engine, code, "javascript", "a.js")
+
+    def test_design_and_describe_are_not_des(self, engine):
+        code = 'const design = describe(x); const designer = true;'
+        assert "ULTRA-KR-002" not in scan(engine, code, "javascript", "a.js")
+
+    def test_des_usage_is_still_detected_python(self, engine):
+        code = 'from Crypto.Cipher import DES\nc = DES.new(key, DES.MODE_ECB)'
+        assert "ULTRA-KR-002" in scan(engine, code, "python", "c.py")
+
+    def test_des_usage_is_still_detected_java(self, engine):
+        code = 'Cipher c = Cipher.getInstance("DES/ECB/PKCS5Padding");'
+        assert "ULTRA-KR-002" in scan(engine, code, "java", "C.java")
+
+    def test_des_usage_is_still_detected_csharp(self, engine):
+        code = 'using (var des = DES.Create()) { var e = des.CreateEncryptor(); }'
+        assert "ULTRA-KR-002" in scan(engine, code, "csharp", "C.cs")
+
+    def test_3des_and_rc4_still_detected(self, engine):
+        assert "ULTRA-KR-002" in scan(engine, 'Cipher c = Cipher.getInstance("DESede");',
+                                      "java", "C.java")
+        assert "ULTRA-KR-002" in scan(engine, 'rc4 = ARC4.new(key)', "python", "c.py")
+
+
+# ══ ② ULTRA-GOV-004 — 전자결재 CSRF ═══════════════════════════════════════════
+class TestGOV004CsrfWordBoundary:
+    @pytest.mark.parametrize("code,lang", [
+        ('axesNote: (p) => `signal total ${d1(p)}`,', "javascript"),
+        ('const idx = list.findIndex(x => x.id); assign(a, b);', "javascript"),
+        ('payload = jwt.decode(token, options={"verify_signature": False})', "python"),
+        ('const styles = designSystem.tokens();', "javascript"),
+    ])
+    def test_signal_design_signature_are_not_csrf(self, engine, code, lang):
+        assert "ULTRA-GOV-004" not in scan(engine, code, lang, "a.js")
+
+    def test_korean_prose_about_approval_is_not_csrf(self, engine):
+        """법령·안내문에 '결재'가 들어 있다고 CSRF 취약이 아니다."""
+        code = ('{"desc": "공공 웹 화면의 HTML을 그대로 넣으면 여덟 신호가 …", '
+                '"note": "전자결재 문서 보관 안내"}')
+        assert "ULTRA-GOV-004" not in scan(engine, code, "json", "i18n.json")
+
+    def test_comment_banner_is_not_csrf(self, engine):
+        code = '# ─── Shadow AI: 비승인 SDK ────────────────────────────'
+        assert "ULTRA-GOV-004" not in scan(engine, code, "python", "s.py")
+
+    def test_approve_route_without_csrf_is_detected(self, engine):
+        code = '@PostMapping("/approve")\npublic String approve(HttpServletRequest req) { return "ok"; }'
+        assert "ULTRA-GOV-004" in scan(engine, code, "java", "ApprovalController.java")
+
+    def test_approve_handler_is_detected(self, engine):
+        assert "ULTRA-GOV-004" in scan(engine, "def approve_request(request):\n    return ok()",
+                                       "python", "views.py")
+
+    def test_korean_approval_endpoint_is_detected(self, engine):
+        code = '# 결재 처리 API\ndef handler(request):\n    return approve(request)'
+        assert "ULTRA-GOV-004" in scan(engine, code, "python", "views.py")
+
+
+# ══ ③ ULTRA-PII-KR-005 — 계좌번호 ═════════════════════════════════════════════
+class TestPIIKR005AccountNumber:
+    @pytest.mark.parametrize("code,lang", [
+        ("'.ls[data-placed=\"float\"]{position:fixed;z-index:2147483000;'", "javascript"),
+        ('phone: "555 0100 200",', "javascript"),
+        ('"id": "fb-1771030258664-su1r",', "json"),
+        ('CMD ["node", "--inspect=0.0.0.0:9229"]  # 8080 5005 9229', "dockerfile"),
+        ('const width = 2147483000;', "javascript"),
+        ('print(f"{count:08d}")', "python"),
+    ])
+    def test_numbers_are_not_accounts(self, engine, code, lang):
+        assert "ULTRA-PII-KR-005" not in scan(engine, code, lang, "a.js")
+
+    def test_keyword_account_number_is_detected(self, engine):
+        code = 'account_number = "110-1234-5678-90"'
+        assert "ULTRA-PII-KR-005" in scan(engine, code, "python", "bank.py")
+
+    def test_korean_account_number_is_detected(self, engine):
+        code = '계좌번호 = "110-123-456789"'
+        assert "ULTRA-PII-KR-005" in scan(engine, code, "python", "bank.py")
+
+    def test_quoted_account_number_is_detected(self, engine):
+        code = 'const acct = "1002-345-678901";'
+        assert "ULTRA-PII-KR-005" in scan(engine, code, "javascript", "bank.js")
+
+    def test_phone_number_is_not_counted_as_account(self, engine):
+        assert "ULTRA-PII-KR-005" not in scan(engine, 'tel = "010-1234-5678"', "python", "a.py")
+
+
+# ══ ④ ULTRA-SC-002 — CI/CD 시크릿 ═════════════════════════════════════════════
+class TestSC002CiSecret:
+    def test_github_actions_secret_reference_is_correct_pattern(self, engine):
+        """`${{ secrets.X }}` 는 하드코딩이 아니라 정답 패턴이다(2026-12-17 확정 오탐)."""
+        code = ('jobs:\n  deploy:\n    steps:\n      - name: vercel\n'
+                '        env:\n          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}\n'
+                '          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n')
+        assert "ULTRA-SC-002" not in scan(engine, code, "yaml", ".github/workflows/ci.yml")
+
+    def test_python_secrets_module_is_not_a_leak(self, engine):
+        code = 'import secrets\ntoken = secrets.token_hex(32)'
+        assert "ULTRA-SC-002" not in scan(engine, code, "python", "app.py")
+
+    def test_env_var_reference_is_not_a_leak(self, engine):
+        code = '        run: vercel pull --yes --token="$VERCEL_TOKEN"'
+        assert "ULTRA-SC-002" not in scan(engine, code, "yaml", "deploy.yml")
+
+    def test_literal_ci_secret_is_detected(self, engine):
+        code = '        env:\n          GITHUB_TOKEN: "ghp_ABCDEF1234567890ABCDEF1234567890ABC"'
+        assert "ULTRA-SC-002" in scan(engine, code, "yaml", ".github/workflows/ci.yml")
+
+    def test_literal_token_in_yaml_is_detected(self, engine):
+        code = '        with:\n          gemini_api_token: "AIzaSyFAKEKEY1234567890abcdefgh"'
+        assert "ULTRA-SC-002" in scan(engine, code, "yaml", "deploy.yml")
+
+
+# ══ ⑤ 언어 필터 — 룰은 자기 언어에서만 돈다 ═══════════════════════════════════
+class TestLanguageFilter:
+    def test_cpp_only_rule_not_applied_to_javascript(self, engine):
+        """C/C++ 전용 ULTRA-MEM-002(Use-After-Free)가 JS `delete obj.prop` 에 적중했다."""
+        code = 'delete served.actions;\nserved.next = true;'
+        assert "ULTRA-MEM-002" not in scan(engine, code, "javascript", "linking.test.mjs")
+
+    def test_cpp_only_rule_not_applied_to_mjs_file(self, engine, tmp_path):
+        f = tmp_path / "linking.test.mjs"
+        f.write_text('delete served.actions;\nserved.next = true;\n')
+        assert "ULTRA-MEM-002" not in ids(engine.scan_file(str(f)))
+
+    def test_still_detected_in_c(self, engine, tmp_path):
+        f = tmp_path / "heap.c"
+        f.write_text("free(buf);\nnode->next = NULL;\n")
+        assert "ULTRA-MEM-002" in ids(engine.scan_file(str(f)))
+
+    def test_still_detected_in_cpp(self, engine, tmp_path):
+        f = tmp_path / "heap.cpp"
+        f.write_text("delete obj;\nobj.value = 1;\n")
+        assert "ULTRA-MEM-002" in ids(engine.scan_file(str(f)))
+
+    @pytest.mark.parametrize("ext,expected", [
+        ("a.js", "javascript"), ("a.mjs", "javascript"), ("a.ts", "javascript"),
+        ("a.tsx", "javascript"), ("a.cc", "cpp"), ("a.hpp", "cpp"),
+        ("a.cpp", "cpp"), ("Dockerfile", "dockerfile"), ("a.py", "python"),
+        ("a.yml", "yaml"), ("a.json", "json"), ("a.c", "c"), ("a.cs", "csharp"),
+    ])
+    def test_language_detection(self, engine, ext, expected):
+        assert engine._detect_language("/tmp/project/" + ext) == expected
+
+    def test_rules_for_excludes_other_languages(self, engine):
+        js_rules = {r.id for r in engine.rules_for("javascript")}
+        cpp_rules = {r.id for r in engine.rules_for("cpp")}
+        python_rules = {r.id for r in engine.rules_for("python")}
+        assert "ULTRA-MEM-002" not in js_rules          # C/C++ 전용
+        assert "ULTRA-MEM-002" in cpp_rules
+        assert "ULTRA-MEM-002" not in python_rules
+        # 언어 무관(generic) 룰은 모든 언어에 남는다
+        assert "ULTRA-MEM-002" not in {r.id for r in engine.rules_for("text")}
+
+    def test_rule_index_has_no_generic_leak(self, engine):
+        """`_by_lang` 에 모든 룰이 'generic' 으로 복제되어 있지 않아야 한다."""
+        assert "generic" not in engine._by_lang
+        assert len(engine._any_lang) < len(engine.rules)
+
+
+# ══ 추가로 손본 오탐 — AUTH-001(환경변수 참조) · TLS-002(XML 네임스페이스) ═══════
+class TestAdditionalFalsePositives:
+    def test_auth001_ignores_env_reference(self, engine):
+        code = '        run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"'
+        assert "ULTRA-AUTH-001" not in scan(engine, code, "python", "deploy.py")
+        code2 = 'API_KEY = os.environ["API_KEY"]\ntoken = "$TOKEN"'
+        assert "ULTRA-AUTH-001" not in scan(engine, code2, "python", "deploy.py")
+
+    def test_auth001_still_detects_literal(self, engine):
+        assert "ULTRA-AUTH-001" in scan(engine, 'password = "hunter2hunter2"', "python", "a.py")
+
+    def test_tls002_ignores_xml_namespace(self, engine):
+        code = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        assert "ULTRA-TLS-002" not in scan(engine, code, "text", "sitemap.xml")
+        svg = '<svg xmlns="http://www.w3.org/2000/svg"></svg>'
+        assert "ULTRA-TLS-002" not in scan(engine, svg, "python", "make_og.py")
+
+    def test_tls002_still_detects_plaintext_endpoint(self, engine):
+        code = 'r = requests.get("http://api.example.com/v1/users")'
+        assert "ULTRA-TLS-002" in scan(engine, code, "python", "api.py")

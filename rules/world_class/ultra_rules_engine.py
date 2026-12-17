@@ -317,8 +317,8 @@ ULTRA_RULES: List[UltraRule] = [
         isms_p_ctrl="2.10.3",
         law_refs=["개인정보보호법 제29조(안전조치의무)"],
         patterns=[
-            r'(?:password|passwd|pwd|secret|api_key|apikey|token|credential)\s*=\s*["\'][^"\']{8,}["\']',
-            r'(?:PASSWORD|SECRET|API_KEY|TOKEN)\s*=\s*["\'][^"\']+["\']',
+            r'(?:password|passwd|pwd|secret|api_key|apikey|token|credential)\s*=\s*["\'](?![ \t]*[\$%]|\{\{|os\.environ|os\.getenv|process\.env|secrets\.)[^"\']{8,}["\']',
+            r'(?:PASSWORD|SECRET|API_KEY|TOKEN)\s*=\s*["\'](?![ \t]*[\$%]|\{\{|os\.environ|os\.getenv|process\.env|secrets\.)[^"\']+["\']',
             r'(?:password|secret)\s*=\s*["\'](?!.*(?:env|os\.|getenv|environ))',
             r'private_key\s*=\s*["\'][^"\']{20,}["\']',
             r'aws_secret_access_key\s*=\s*["\'][A-Za-z0-9+/]{40}["\']',
@@ -686,8 +686,13 @@ ULTRA_RULES: List[UltraRule] = [
         isms_p_ctrl="2.9.1",
         law_refs=["개인정보보호법 제23조(민감정보)", "전자금융거래법 제21조"],
         patterns=[
-            r'\b[0-9]{3,4}[-\s]?[0-9]{4,8}[-\s]?[0-9]{2,6}\b',
-            r'account_number\s*=\s*["\'][0-9\-]+',
+            # 계좌번호는 '계좌·account' 키워드가 숫자열을 지목한 경우에만 본다.
+            r'(?:계좌\s*번호|계좌번호|account_number|account_no|acct_no|bank_account|bankAccount|acct)\s*[=:]?\s*["\']?\d{2,6}(?:[-\s]\d{2,6}){1,3}',
+            r'(?:계좌|입금|송금|예금주|account|acct)[^\n]{0,20}\b\d{3,6}[-\s]\d{2,4}[-\s]\d{4,8}\b',
+            # 하이픈 3~4마디 + 끝 마디 4~8자리 — CSS z-index·전화번호·타임스탬프 같은 숫자열은 걸리지 않는다
+            r'\b(?!01[016789]-)\d{2,6}-\d{2,6}-\d{4,8}(?:-\d{2,6})?\b',
+            # 은행명이 붙은 숫자열
+            r'(?:국민|신한|우리|하나|농협|기업|SC제일|씨티|카카오뱅크|토스뱅크|부산|대구|경남|광주|전북|제주|수협|새마을|우체국)\s*은행?[^\n]{0,20}\d{2,6}(?:-\d{2,6}){1,3}',
             r'bank_account\s*=',
             r'계좌번호\s*[=:]\s*["\'][0-9]+',
         ],
@@ -933,10 +938,11 @@ ULTRA_RULES: List[UltraRule] = [
         cwe_ids=["CWE-312"], owasp_refs=["A08:2025"],
         isms_p_ctrl="2.10.3", law_refs=[],
         patterns=[
-            r'(?:AWS_SECRET|GITHUB_TOKEN|DOCKER_PASSWORD)\s*=\s*["\'][^"\']+["\']',
-            r'env:\s*\n.*(?:SECRET|TOKEN|PASSWORD)\s*:\s*\w+',
-            r'secrets\.',
-            r'\$\{\{.*secrets\.',
+            # 하드코딩된 '리터럴' 시크릿만 본다. `${{ secrets.X }}` 는 GitHub Actions 의 정답 패턴이라
+            # 예외다(예전 패턴 `\$\{\{.*secrets\.`, `secrets\.` 가 바로 이 정답을 위반으로 보고했다).
+            r'(?:AWS_SECRET|GITHUB_TOKEN|DOCKER_PASSWORD)\s*=\s*["\'][^"\'$\s]+["\']',
+            r'env:\s*\n.*(?:SECRET|TOKEN|PASSWORD)\s*:\s*(?![ \t]*\$)(?!secrets\.)[A-Za-z0-9/+_\-]{8,}',
+            r'(?:SECRET|TOKEN|PASSWORD)\s*[:=]\s*["\'][A-Za-z0-9/+_\-]{16,}["\']',
         ],
         languages=["yaml","bash","shell"],
         description="CI/CD 파이프라인 파일에 시크릿 하드코딩 — 저장소 공개 시 즉시 노출",
@@ -1032,7 +1038,7 @@ ULTRA_RULES: List[UltraRule] = [
             r'SELECT.*FROM.*(?:users|members|customers|개인정보).*(?!.*log)',
             r'personal_data\s*=.*db.*query(?!.*log)',
         ],
-        languages=["python","java","javascript","sql"],
+        languages=["python","java","javascript","sql","go","csharp","php","ruby"],
         description="개인정보 DB 조회 시 접속 로그 미기록 — 법적 의무 위반 (6개월 보관 필수)",
         remediation="SELECT * 포함 모든 개인정보 접근 시 접속자, 시각, 처리 내용 자동 로깅",
         cvss_base=6.5, exploitability="low",
@@ -1212,13 +1218,19 @@ ULTRA_RULES: List[UltraRule] = [
         isms_p_ctrl="2.7.2",
         law_refs=["전자서명법", "암호모듈 검증 기준", "국가·공공기관 암호알고리즘 안전성 평가지침"],
         patterns=[
-            r'DES\s*\(',
-            r'3DES|TripleDES',
-            r'RC4|RC2',
-            r'Blowfish\s*\(',
-            r'SEED\s*128\s*bit',  # 128비트 SEED는 2030년까지 사용 제한 예정
+            # 단어 경계 필수 — 예전 `DES\s*\(` 는 `includes(` 안의 `des(` 에 매칭됐다(대소문자 무시).
+            r'\bDES\s*\(',
+            # DES.Create()·DES.new()·DESKeySpec·DESCryptoServiceProvider — 메서드·클래스 호출 형태
+            r'\b(?i:des)(?:\.(?:new|Create|CreateEncryptor|CreateDecryptor|createCipheriv?|encrypt|decrypt)|KeySpec|CryptoServiceProvider)\b',
+            # 문자열 리터럴 안의 알고리즘 이름 — Cipher.getInstance("DES/ECB/PKCS5Padding")
+            r'["\'](?:DES|DESede|TripleDES|3DES|Blowfish|RC2|RC4|ARC4|ARCFOUR)(?:/[\w-]+)*["\']',
+            r'\b(?:3DES|TripleDES|Triple[-_ ]?DES|DESede)\b',
+            r'\b(?:RC4|RC2|ARC4|ARCFOUR)\b',
+            r'\bfrom\s+[\w.]+\s+import\s+[^\n]*\b(?:DES|DES3|ARC4|Blowfish)\b',
+            r'\bBlowfish\s*\(',
+            r'\bSEED\s*128\s*bit',  # 128비트 SEED는 2030년까지 사용 제한 예정
         ],
-        languages=["java","python","javascript","go"],
+        languages=["java","python","javascript","go","csharp","php","ruby"],
         description="국가·공공기관 금지 또는 폐기 예정 암호 알고리즘 사용",
         remediation="국정원 검증필 암호모듈 사용: ARIA, LEA, SEED(256bit), AES-256",
         cvss_base=7.5, exploitability="medium",
@@ -1262,6 +1274,35 @@ ULTRA_RULES: List[UltraRule] = [
 
 ]
 
+# ══ 언어 이름 정규화 ═══════════════════════════════════════════════════════════
+# 규칙의 `languages` 는 같은 언어를 여러 이름으로 적어 왔다(js/javascript, ts,
+# sh/bash, cc/cpp …). 파일 확장자에서 얻은 이름과 규칙의 이름이 문자열로 같지 않으면
+# 언어 필터가 조용히 빗나가므로, 색인과 조회 양쪽에서 같은 이름으로 맞춘다.
+LANG_ALIASES: Dict[str, str] = {
+    "py": "python", "pyw": "python", "pyi": "python",
+    "rb": "ruby",
+    "js": "javascript", "jsx": "javascript", "mjs": "javascript",
+    "cjs": "javascript", "ts": "javascript", "tsx": "javascript",
+    "typescript": "javascript", "node": "javascript", "nodejs": "javascript",
+    "sh": "shell", "bash": "shell", "zsh": "shell", "ksh": "shell",
+    "yml": "yaml", "terraform": "hcl", "tf": "hcl",
+    "cc": "cpp", "cxx": "cpp", "c++": "cpp", "h++": "cpp",
+    "cs": "csharp", "c#": "csharp",
+    "vb": "vbscript", "vbs": "vbscript",
+    "docker": "dockerfile", "containerfile": "dockerfile",
+    "md": "text", "txt": "text", "plaintext": "text", "markdown": "text",
+    "kts": "kotlin", "rs": "rust",
+}
+# 언어와 무관하게 적용되는 룰을 뜻하는 이름
+ANY_LANGS = {"generic", "any", "*", "all"}
+
+
+def _normalize_lang(language: str) -> str:
+    """언어 이름을 색인 키로 통일한다(대소문자·별칭 차이 제거)."""
+    lang = (language or "").strip().lower()
+    return LANG_ALIASES.get(lang, lang)
+
+
 # ══ 엔진 클래스 ══════════════════════════════════════════════════════════════
 
 class UltraRulesEngine:
@@ -1279,18 +1320,42 @@ class UltraRulesEngine:
     def __init__(self, rules: List[UltraRule] = None):
         self.rules = rules or ULTRA_RULES
         self._by_lang: Dict[str, List[UltraRule]] = {}
+        self._any_lang: List[UltraRule] = []      # languages 가 없거나 generic 인 룰
         self._index_by_lang()
 
     def _index_by_lang(self) -> None:
+        """룰의 `languages` 대로만 색인한다.
+
+        예전에는 모든 룰을 'generic' 에도 넣어 두었기 때문에 언어 필터가 사실상 없었다
+        (C/C++ 전용 ULTRA-MEM-002 가 JS 주석·`delete obj.prop` 에 적중, SQLi 시간기반
+        룰이 JS `sleep(200)` 에 적중). 이제 `generic` 은 **룰이 스스로 선언한 경우에만**
+        모든 언어에 적용된다.
+        """
         for rule in self.rules:
-            for lang in rule.languages + ["generic"]:
+            langs = [_normalize_lang(l) for l in (rule.languages or [])]
+            if not langs or any(l in ANY_LANGS for l in langs):
+                self._any_lang.append(rule)
+                continue
+            for lang in langs:
                 self._by_lang.setdefault(lang, []).append(rule)
 
-    def scan_text(self, text: str, language: str = "generic",
+    def rules_for(self, language: str) -> List[UltraRule]:
+        """해당 언어에 적용되는 룰 목록(언어 무관 룰 포함, 룰 ID 기준 중복 제거)."""
+        lang = _normalize_lang(language)
+        out: List[UltraRule] = []
+        seen = set()
+        for rule in self._by_lang.get(lang, []) + self._any_lang:
+            if rule.id in seen:
+                continue
+            seen.add(rule.id)
+            out.append(rule)
+        return out
+
+    def scan_text(self, text: str, language: str = "text",
                   filepath: str = "") -> List[Dict]:
         """단일 텍스트 스캔"""
         findings = []
-        rules = self._by_lang.get(language, []) + self._by_lang.get("generic", [])
+        rules = self.rules_for(language)
         seen_rules = set()
         for rule in rules:
             if rule.id in seen_rules:
@@ -1351,20 +1416,40 @@ class UltraRulesEngine:
                 findings.extend(self.scan_file(fpath))
         return findings
 
+    # 확장자 → 언어. 규칙의 `languages` 와 같은 이름을 쓴다(js/ts/tsx/mjs → javascript,
+    # cc/hpp → cpp). 예전에는 ts/tsx/mjs 가 'generic' 으로 떨어져 모든 룰을 받았고,
+    # 그 탓에 C/C++ 전용 룰이 .mjs 테스트 파일에 적중했다.
+    EXT_TO_LANG = {
+        "py": "python", "pyw": "python",
+        "java": "java",
+        "js": "javascript", "jsx": "javascript", "mjs": "javascript", "cjs": "javascript",
+        "ts": "javascript", "tsx": "javascript",
+        "go": "go", "rb": "ruby", "php": "php",
+        "c": "c", "h": "c",
+        "cpp": "cpp", "cc": "cpp", "cxx": "cpp", "hpp": "cpp", "hh": "cpp",
+        "cs": "csharp", "kt": "kotlin", "kts": "kotlin", "swift": "swift",
+        "rs": "rust", "dart": "dart", "scala": "scala", "groovy": "groovy",
+        "gradle": "groovy",
+        "sh": "shell", "bash": "shell", "zsh": "shell",
+        "yaml": "yaml", "yml": "yaml",
+        "tf": "hcl", "hcl": "hcl",
+        "json": "json", "xml": "xml", "sql": "sql",
+    }
+    # 파일 이름 자체가 언어를 말하는 경우(확장자 없음)
+    NAME_TO_LANG = {
+        "dockerfile": "dockerfile", "containerfile": "dockerfile",
+        "makefile": "shell", ".env": "text", "gemfile": "ruby",
+    }
+
     def _detect_language(self, filepath: str) -> str:
-        ext = filepath.rsplit(".", 1)[-1].lower() if "." in filepath else ""
-        return {
-            "py": "python", "java": "java",
-            "js": "javascript", "ts": "javascript",
-            "go": "go", "rb": "ruby",
-            "php": "php", "c": "c", "cpp": "cpp",
-            "cs": "csharp", "sh": "shell", "bash": "bash",
-            "yaml": "yaml", "yml": "yaml",
-            "tf": "hcl", "hcl": "hcl",
-            "dockerfile": "dockerfile",
-            "json": "json", "xml": "xml",
-            "sql": "sql",
-        }.get(ext, "generic")
+        # Windows 경로 되돌리기까지 고려해 basename 만 쓴다
+        name = filepath.replace("\\", "/").rsplit("/", 1)[-1].lower()
+        ext = name.rsplit(".", 1)[-1] if "." in name else ""
+        if name in self.NAME_TO_LANG:
+            return self.NAME_TO_LANG[name]
+        if name.endswith(".dockerfile"):
+            return "dockerfile"
+        return self.EXT_TO_LANG.get(ext, "text")
 
     def stats(self) -> Dict:
         by_sev: Dict[str, int] = {}

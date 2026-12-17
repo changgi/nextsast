@@ -6,6 +6,35 @@
 
 ---
 
+## [Unreleased] — 2026-12-17 — 전수 스캔에서 드러난 오탐 5대 결함 수정
+
+`changgi` 저장소 239개 전수 스캔(22,562건)에서 실제 파일·줄을 열어 확인한 오탐 원인을 고쳤다.
+
+### 수정
+- **`ULTRA-KR-002` 금지 암호(DES)** — `DES\s*\(` 가 단어 경계 없이 `includes(` 안의 `des(` 에
+  매칭됐다. `\bDES\s*\(` + `DES.Create()`·`Cipher.getInstance("DES/ECB/…")`·`from … import DES`
+  형태를 함께 보도록 정교화.
+- **`ULTRA-GOV-004` 전자결재 CSRF** — `(?:approve|reject|sign|결재|승인).*` 가 design·signal·
+  assign·signature·findIndex 와 한글 법령 설명문까지 잡았다. 단어 경계 + 결재·승인 라우트 문맥만.
+- **`ULTRA-PII-KR-005` 계좌번호** — 아무 숫자열(`z-index:2147483000`, `555 0100 200`, 타임스탬프)을
+  계좌번호로 봤다. 계좌·은행 키워드 또는 하이픈 3~4마디 계좌 형식만.
+- **`ULTRA-SC-002` CI/CD 시크릿** — GitHub Actions 의 **정답** 패턴 `${{ secrets.X }}` 와 파이썬
+  `secrets.token_hex()` 를 유출로 판정했다. 리터럴 값만 보고, 환경변수 참조는 제외.
+- **언어 필터(엔진)** — 모든 룰을 `generic` 에도 색인해 언어 필터가 사실상 없었다(C/C++ 전용
+  `ULTRA-MEM-002` 가 `.mjs` `delete obj.prop` 에 적중). 룰의 `languages` 대로만 색인하고,
+  `.mjs`·`.tsx`·`.cc`·`Dockerfile` 등 확장자→언어 매핑을 바로잡았다.
+- **`ULTRA-AUTH-001`** — `--token="$VERCEL_TOKEN"` 같은 환경변수 참조를 하드코딩으로 보지 않는다.
+- **`ULTRA-TLS-002`** — W3C·sitemap 표준 네임스페이스(`xmlns="http://www.w3.org/…"`)를 제외.
+
+### 추가
+- `tests/test_rule_false_positives.py` — 결함 5종 + 추가 2종의 **오탐 0건 / 실제 취약 탐지 유지**를
+  한 쌍으로 고정하는 회귀 시험 53건.
+
+### 수치
+- pytest **1,087 passed · 2 skipped** (1,089 수집) · Ultra 룰 **154** · 패턴 501.
+
+---
+
 ## [7.1.0] — 2026-03-15 — OmniSAST Quantum Defense 완성
 
 ### 추가

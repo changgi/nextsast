@@ -441,8 +441,14 @@ PART3_RULES: list[UltraRule] = [
         isms_p_ctrl="2.10.1",
         law_refs=["전자정부법 제56조"],
         patterns=[
-            r'(?:approve|reject|sign|결재|승인).*(?!.*csrf|.*token|.*_token)',
-            r'POST.*(?:approval|document|sign)(?!.*csrf)',
+            # 단어 경계 필수 — 예전 `(?:approve|reject|sign|결재|승인).*` 는 'sign' 이 design·assign·signal·
+            # signature·findIndex 에, '결재'·'승인' 이 법령 설명문에 매칭됐다.
+            r'\b(?:approve|reject)(?:[_-]?(?:request|handler|route|endpoint|document|doc|documents?))\b',
+            r'\b(?:approve|reject)\w*\s*\((?![^\n]*(?:csrf|_token|xsrf))',
+            r'\bsign(?:[_-]?(?:document|doc|request|off|transaction)|Document|Request|Off)\b',
+            r'(?:@PostMapping|@RequestMapping|\bapp\.post|\brouter\.post|\broute\()\s*\(\s*["\'][^"\']*(?:approve|reject|sign|approval)',
+            r'["\'`](?:POST|PUT)\s+/(?:approve|approval|reject|sign)',
+            r'(?:결재|승인)\s*(?:요청|처리|API|엔드포인트|버튼|라우트|컨트롤러)(?![^\n]*(?:csrf|token))',
         ],
         languages=["java","python","javascript"],
         description="전자결재·전자서명에 CSRF 방어 없음 — 악성 사이트에서 무단 결재 가능",
@@ -550,7 +556,7 @@ PART3_RULES: list[UltraRule] = [
             r'DEFAULT_USERNAME\s*=\s*["\'](?:admin|root)',
             r'password\s*=\s*["\'](?:password|123456|admin|root|pass|test123)',
         ],
-        languages=["python","java","javascript","php","yaml","text"],
+        languages=["python","java","javascript","php","yaml","text","csharp","go","ruby"],
         description="MITRE ATT&CK T1078 — 기본 계정 사용 (APT 초기 침투 벡터)",
         remediation="배포 시 강제 비밀번호 변경, 기본 계정 비활성화, MFA 적용",
         cvss_base=9.8, exploitability="very_high",
