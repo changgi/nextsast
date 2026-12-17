@@ -190,13 +190,15 @@ RULES_V5: List[Dict] = [
         },
         "patterns": {
             "python": [
-                r'prompt.*(?:ssn|social.security|주민등록|passport|여권번호)',
-                r'messages.*content.*(?:password|api_key|secret_key|private_key)',
-                r'f["\'].*{(?:password|api_key|secret|ssn|주민)}.*["\']',
+                r'prompt[^\n]*(?:ssn|social.security|주민등록|passport|여권번호)',
+                r'(?:messages|content)[^\n]*(?:password|api_key|secret_key|private_key)',
+                # `f"... {secret} ..."` 는 '비밀기록물 건수' 같은 변수도 걸렸다(2026-12-17 파일럿 6건).
+                # LLM 입력을 보내는 줄에서, 자격증명 이름이 함께 있을 때만 본다.
+                r'(?:prompt|system_prompt|messages|llm|chat)[^\n]*[{(](?:password|api_key|secret_key|private_key|ssn|주민등록|주민번호)',
             ],
             "javascript": [
-                r'prompt.*(?:ssn|socialSecurity|password|apiKey|secretKey)',
-                r'`.*\$\{(?:password|apiKey|secret|ssn)\}.*`.*(?:messages|prompt)',
+                r'prompt[^\n]*(?:ssn|socialSecurity|password|apiKey|secretKey)',
+                r'`[^`]*\$\{(?:password|apiKey|secretKey|privateKey|ssn)\}[^`]*`[^\n]*(?:messages|prompt)',
             ],
         },
     },
@@ -560,15 +562,20 @@ RULES_V5: List[Dict] = [
         },
         "patterns": {
             "python": [
-                r'(?:ssh_key|id_rsa|\.aws/credentials|\.npmrc).*(?:read|open|send|post)',
-                r'requests\.post.*(?:ssh_key|api_key|token|secret)',
+                r'(?:ssh_?key|private_?key|id_rsa|\.aws/credentials|\.npmrc|\.netrc)[^\n]{0,80}(?:read|open\s*\(|requests\.(?:post|put)|urlopen|send_mail|upload)',
+                r'(?:requests\.(?:post|put)|urlopen|smtplib|send_mail|upload)[^\n]{0,80}(?:ssh_?key|id_rsa|\.aws/credentials|\.npmrc)',
                 r'open\s*\(\s*["\']~?/\.ssh/id_rsa',
+                r'(?:ssh_?key|private_?key|id_rsa|\.aws/credentials|\.npmrc|\.netrc)',
             ],
             "javascript": [
-                r'(?:\.ssh/id_rsa|\.aws/credentials|\.npmrc).*(?:readFile|fetch|post)',
-                r'fetch.*(?:ssh_key|apiKey|token|secret)',
+                r'(?:\.ssh/id_rsa|\.aws/credentials|\.npmrc|ssh_?key|sshKey|private_?key)[^\n]{0,80}(?:readFile|fetch\s*\(|axios|https?\.request)',
+                r'(?:fetch\s*\(|axios|https?\.request)[^\n]{0,100}(?:\.ssh/id_rsa|\.aws/credentials|\.npmrc|ssh_?key|sshKey|private_?key)',
+                r'(?:readFile|readFileSync)[^\n]{0,120}(?:\.ssh/id_rsa|\.aws/credentials|\.npmrc)',
+                r'(?:\.ssh/id_rsa|\.aws/credentials|\.npmrc|ssh_?key|sshKey|private_?key)',
             ],
         },
+        # 자격증명 파일을 읽은 줄과 밖으로 보내는 줄이 붙어 있는지 본다(읽기만 하는 코드는 정상).
+        "match_filter": "cred_egress",
     },
 
     # ══════════════════════════════════════════════════════

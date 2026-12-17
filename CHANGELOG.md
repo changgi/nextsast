@@ -6,6 +6,50 @@
 
 ---
 
+## [Unreleased] — 2026-12-17 (4차) — 신규 105룰 정규식 결함 정리 (171룰 파일럿 재측정)
+
+3차에서 L1 룰셋 배선을 고친 뒤 `--l1-ruleset all`(171룰) 파일럿이 5개 저장소에서
+66룰 523건 → **8,060건**(+1,441%)을 냈다. 늘어난 7,537건을 실제 파일·줄로 확인하니
+**95%가 신규 룰의 정규식 결함**이었고, 결함 21종을 고쳤다(정규식 1건·중복 1건·문맥 19건).
+
+### 수정 — 정규식 결함 (건수가 큰 순)
+
+| 룰 | 파일럿 | 결함 | 고친 방식 |
+|---|---:|---|---|
+| `KR-GOV-KISA-4-01-ERROR-INFO` | 7,152 | `console\.error.*req\|res` 의 `\|` 가 최상위 교대라 **`res` 가 든 아무 줄**(results·preset·address·aria-pressed)이 걸렸다 | `console\.(?:error\|warn)\([^)\n]*\b(?:req\|res)\b` — 요청·응답 객체를 찍는 줄만 |
+| `KR-GOV-KISA-5-05-XXSS` | 152 | `innerHTML = (?!.*sanitize)` 가 XSS-001 과 **같은 줄을 두 번** 셈 | 일반 출력 싱크는 XSS-001 에 맡기고, 5-05 는 `req.query`·`location.hash` 등 **요청 값이 HTML 로 나가는 줄**만 |
+| `KR-GOV-KISA-5-06-SSRF` | 44 | `user`·`input` **부분 문자열**이라 `User-Agent` 헤더·`urllib.request.Request(` 가 걸렸다 | 입력 출처를 이름으로 지목(`req.query`·`request.args`·`user_url`·`target_url`) |
+| `SBOM-LICENSE-CONFLICT` | 43 | lockfile 의존성 줄마다 1건 + `LGPL-3.0` 이 `GPL-3.0` 부분 문자열로 걸림 | `"license": "A?GPL-3.0` + 필터 `dependency_manifest`(잠금 파일 제외·파일당 1건) |
+| `MCP-NO-AUDIT-LOG` | 34 | `server.tool(` **도구 등록마다** 1건 | 필터 `mcp_audit_log` — 파일에 감사 로그가 있으면 통과, 없으면 서버 1건 |
+| `CI-AI-SECRET-SCAN-SKIP` | 26 | `steps:(?!…gitleaks)` 는 줄 단위 매칭이라 못 봄 → 모든 `steps:` | 필터 `ci_secret_scan` — 파일 전체에 시크릿 스캔 단계가 있는지 보고, 없으면 1건 |
+| `SAAS-TWILIO-KEY` | 13 | `AC[a-z0-9]{32}` 가 lockfile `integrity` base64 와 일치 | `AC` + 32자리 16진수 + 값 자리(할당·따옴표) · `literal_secret` |
+| `SKILL-CRED-STEAL` | 12 | `fetch.*(?:token|secret)` 가 **정상 API 호출**을 걸었다 | 자격증명 파일·키 이름 + 전송이 붙은 줄만 (필터 `cred_egress`) |
+| `KR-GOV-KISA-2-03-RAND-WEAK` | 10 | `import random` 한 줄, 샘플 이미지 생성용 `random.choice(` 가 HIGH | 사용 자리만 보고 심각도 훅(`rand_security_context`) — 보안 자리 HIGH, 그 밖 LOW |
+| `RELIABILITY-ERROR-BUDGET-MISS` | 6 | `slo` 가 `linkSlots`·`isLoading`, `target` 이 `links[ref] = target` 안에서 걸림 | 단어 경계 |
+| `RELIABILITY-NO-GRACEFUL-SHUTDOWN` | 6 | CLI 스크립트의 `process.exit(1)` | 필터 `server_process` — 서버를 띄우는 파일에서만, 파일당 1건 |
+| `SBOM-NO-LOCKFILE` | 6 | 워크플로의 `pip install` 줄마다 1건 | 필터 `ci_unpinned_install` — CI·Dockerfile·requirements 안에서 파일당 1건 |
+| `KR-GOV-KISA-2-01-CRYPTO-WEAK` | 6 | 식별자·중복제거용 `hashlib.sha1(slug)` 가 HIGH | 심각도 훅 `weak_hash_context` — 인증·서명·무결성 자리 HIGH, 그 밖 LOW |
+| `AI-LLM06-SENSITIVE-LEAK` | 6 | `f"... {secret} ..."`(비밀기록물 **건수**)를 LLM 노출로 판정 | LLM 입력 줄에서 자격증명 이름이 함께 있을 때만 |
+| `KR-GOV-KISA-5-07-DESERIAL` | 5 | `JSON.parse(tc.function.arguments)` 의 `function` 이 `Function` 으로 적중 | `\beval\s*\(`·`\bnew\s+Function\s*\(` 호출만 |
+| `KR-GOV-KISA-4-02-SENSITIVE-LOG` | 5 | 변수 이름 `secret`(건수)을 총찍는 줄 | 자격증명 이름(`secret_key`·`client_secret`·`access_token`)만 |
+| `RELIABILITY-DEPLOY-NO-ROLLBACK` | 4 | 워크플로의 `deploy:` job 마다 1건 | 필터 `deploy_rollback` — 파일에 롤백 경로가 없을 때 파일당 1건 |
+| `KR-GOV-KISA-6-01-SBOM` | 3 | 워크플로의 `package.json` **파일명 언급** | 필터 `self_manifest` — 매니페스트 파일 자신의 의존성 목록만 |
+| `GRAPHQL-PERSISTED-UNVERIFIED` | 2 | `cache.*query` 가 평범한 `cacheKey` 에 적중 | APQ 설정 자리(`persistedQueries:`)만 |
+| `KR-GOV-KISA-5-02-OPEN-REDIRECT` | 1 | `mailtoUrl` 이 `url` 부분 문자열로 적중 | 단어 경계 |
+| `KR-GOV-KISA-6-02-IAC-PRIV` | 1 | `Action.*\*` 가 기록 메타데이터 JSON 에서 적중 | `"Action": "*"` 형태·`cluster-admin`·`privileged: true` |
+
+### 추가 — 문맥 필터 (`rules/match_filters.py`)
+`dependency_manifest` · `mcp_audit_log` · `ci_secret_scan` · `server_process` ·
+`deploy_rollback` · `ci_unpinned_install` · `self_manifest` · `cred_egress` ·
+`weak_hash_context`(심각도 훅). 한 줄로 알 수 없는 "이 파일에 있다/없다"를 보는
+도우미 `_file_has` · `_first_in_file` 를 더했다(`_r()` 에 `match_filter=` 인자).
+
+### 시험
+- `tests/test_rule_false_positives.py` — 신규 105룰 결함 회귀 **77건 추가(170 → 247)**.
+  결함마다 (오탐 0건 · 실제 탐지 유지) 쌍으로 고정한다.
+- 전체 **1,281 passed · 2 skipped**(1,283 수집) · `gate_selftest` 4/4 · `e2e_gate` 2/2 ·
+  `verify_doc_sync --gate --measure` 5/5.
+
 ## [Unreleased] — 2026-12-17 (3차) — 살균 래퍼·난수 문맥·TOCTOU + L1 룰셋 배선 수정
 
 2차 재스캔(3,620건)의 남은 항목을 처리했다. 이번에는 정규식이 아니라 **값의 출처와 자리**를

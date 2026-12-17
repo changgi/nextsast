@@ -11,8 +11,9 @@ RULES_V5_EXT: List[Dict] = []
 # ──────────────────────────────────────────────────────────
 def _r(rule_id, name, severity, cvss, patterns, kisa="KISA-5-01",
        owasp="A05:2025 - Security Misconfiguration", cwe=None,
-       fix="보안팀과 협의하여 즉시 조치하십시오.", refs=None, category="보안"):
-    return {
+       fix="보안팀과 협의하여 즉시 조치하십시오.", refs=None, category="보안",
+       match_filter=None):
+    rule = {
         "id": rule_id,
         "message": f"[{category}] {name}",
         "severity": severity,
@@ -31,6 +32,10 @@ def _r(rule_id, name, severity, cvss, patterns, kisa="KISA-5-01",
         },
         "patterns": patterns,
     }
+    # 정규식이 맞은 뒤 문맥을 한 번 더 보는 필터(rules/match_filters.py). 이름으로만 부른다.
+    if match_filter:
+        rule["match_filter"] = match_filter
+    return rule
 
 
 # ══════════════════════════════════════════════════════════
@@ -94,7 +99,9 @@ RULES_V5_EXT += [
     _r("GRAPHQL-PERSISTED-UNVERIFIED",
        "GraphQL Persisted Query 서명 미검증",
        "HIGH", 7.0,
-       {"javascript": [r"persistedQueries(?!.*allowlist)", r"cache.*query(?!.*hmac)"]},
+       # `cache.*query` 는 평범한 캐시 키(`cacheKey = ...`)를 걸었다 — APQ 설정 자리만 본다.
+       {"javascript": [r"persistedQueries\s*(?:\(|:)\s*(?:true|\{)(?![^\n]*(?:allowlist|allowList|hmac))",
+                       r"extensions\s*:\s*\{[^\n]*persistedQuery"]},
        category="GraphQL API 보안"),
 
     _r("GRAPHQL-SCHEMA-EXPOSE",
@@ -117,9 +124,11 @@ RULES_V5_EXT += [
     _r("MCP-NO-AUDIT-LOG",
        "MCP API 호출 감사 로그 없음 — 에이전트 행동 추적 불가",
        "HIGH", 7.5,
-       {"python": [r"server\.tool(?![\s\S]{0,50}logging)"],
-        "javascript": [r"server\.tool\s*\((?![\s\S]{0,100}console\.log)"]},
-       cwe=["CWE-532"], category="MCP 오케스트레이션 보안"),
+       # `server.tool(` 마다 1건이라 도구 34개 → 34건이었다(2026-12-17 파일럿).
+       # 파일 단위 신호로 본다 — 감사 로그가 파일 어딘가에 있으면 통과, 없으면 1건.
+       {"python": [r"@?mcp\.tool|server\.tool"],
+        "javascript": [r"server\.tool\s*\("]},
+       cwe=["CWE-532"], category="MCP 오케스트레이션 보안", match_filter="mcp_audit_log"),
 
     _r("MCP-DATA-EXFIL",
        "MCP 도구 외부 데이터 전송 — 데이터 유출 위험",
@@ -190,8 +199,10 @@ RULES_V5_EXT += [
     _r("CI-AI-SECRET-SCAN-SKIP",
        "CI/CD 파이프라인 시크릿 스캔 단계 없음",
        "HIGH", 7.5,
-       {"iac": [r"steps:(?![\s\S]{0,500}secret.scan|[\s\S]{0,500}gitleaks)"]},
-       category="CI/CD AI 에이전트 권한"),
+       # L1 은 줄 단위로 매칭하므로 부정형 전방 탐색은 같은 줄만 본다 → 모든 `steps:` 가 걸렸다.
+       # 파일 전체를 보는 필터(ci_secret_scan)로 옮겼다.
+       {"iac": [r"^\s*(?:-\s+)?steps:\s*$"]},
+       category="CI/CD AI 에이전트 권한", match_filter="ci_secret_scan"),
 
     _r("CI-AI-SAST-BYPASS",
        "CI/CD SAST 단계 우회 — 보안 스캔 없이 배포",
@@ -286,9 +297,12 @@ RULES_V5_EXT += [
     _r("SAAS-TWILIO-KEY",
        "Twilio API Key 하드코딩 — SMS/통화 무단 사용",
        "HIGH", 8.5,
-       {"all": [r"AC[a-z0-9]{32}", r"twilio.*accountSid.*AC[a-z0-9]{32}"]},
+       # `AC[a-z0-9]{32}` 는 lockfile `integrity` base64 안에서도 걸렸다(2026-12-17 파일럿 13건).
+       # Account SID 는 `AC` + 32자리 **16진수**이고, 값으로 쓰이는 자리(따움표·할당)만 본다.
+       {"all": [r"(?:accountSid|account_sid|TWILIO_ACCOUNT_SID)\s*[:=]\s*['\"]?AC[0-9a-f]{32}\b",
+                r"['\"]AC[0-9a-f]{32}['\"]"]},
        owasp="A07:2025 - Identification and Authentication Failures",
-       cwe=["CWE-798"], category="SaaS 연동 보안"),
+       cwe=["CWE-798"], category="SaaS 연동 보안", match_filter="literal_secret"),
 
     _r("SAAS-SENDGRID-KEY",
        "SendGrid API Key 하드코딩",
@@ -368,22 +382,24 @@ RULES_V5_EXT += [
     _r("RELIABILITY-DEPLOY-NO-ROLLBACK",
        "배포 롤백 전략 없음 — 장애 시 복구 불가",
        "HIGH", 7.0,
-       {"iac": [r"kubectl apply(?![\s\S]{0,200}rollback)",
-                r"deploy:(?![\s\S]{0,300}rollback)"]},
-       category="신뢰성 엔지니어링"),
+       # `deploy:` job 마다 1건이었다 — 워크플로 파일에 롤백 경로가 없을 때만 1건.
+       {"iac": [r"^\s*deploy:|\bkubectl\s+apply\b"]},
+       category="신뢰성 엔지니어링", match_filter="deploy_rollback"),
 
     _r("RELIABILITY-NO-GRACEFUL-SHUTDOWN",
        "Graceful Shutdown 미구현 — 배포 중 요청 유실",
        "MEDIUM", 6.5,
-       {"python": [r"app\.run\((?![\s\S]{0,200}SIGTERM)"],
+       # CLI 스크립트의 `process.exit(1)` 는 정상 종료다 — 서버를 띄우는 파일에서만 본다.
+       {"python": [r"app\.run\s*\((?![\s\S]{0,200}SIGTERM)"],
         "javascript": [r"process\.exit\s*\(\s*[01]\s*\)(?!.*server\.close)"]},
-       category="신뢰성 엔지니어링"),
+       category="신뢰성 엔지니어링", match_filter="server_process"),
 
     _r("RELIABILITY-ERROR-BUDGET-MISS",
        "Error Budget 모니터링 없음 — SLO 위반 감지 불가",
        "MEDIUM", 5.0,
-       {"all": [r"slo.*target(?!.*error.*budget|.*burn.*rate)",
-                r"error.rate.*threshold(?!.*alert|.*budget)"]},
+       # `slo` 가 `linkSlots`·`isLoading`, `target` 이 `links[ref] = target` 안에서 걸렸다.
+       {"all": [r"\bslo\b[^\n]*\btarget\b(?![^\n]*error[._-]?budget)",
+                r"error[._-]?rate[^\n]*threshold(?![^\n]*alert|[^\n]*budget)"]},
        category="신뢰성 엔지니어링"),
 ]
 
@@ -394,9 +410,11 @@ RULES_V5_EXT += [
     _r("SBOM-NO-LOCKFILE",
        "의존성 잠금 파일 없음 — 공급망 재현성 보장 불가",
        "HIGH", 7.5,
-       {"iac": [r"pip install(?!.*==|.*--hash)"]},
+       # CI·Dockerfile·requirements 안의 `pip install` 을 파일당 1건으로 본다
+       # (2026-12-17 파일럿: workflows 의 `pip install` 줄마다 1건).
+       {"iac": [r"pip\s+install(?![^\n]*==|[^\n]*--hash|\s+-r\s)"]},
        owasp="A06:2025 - Vulnerable Components", cwe=["CWE-1357"],
-       category="공급망/SBOM 보안"),
+       category="공급망/SBOM 보안", match_filter="ci_unpinned_install"),
 
     _r("SBOM-UNPINNED-DOCKER",
        "Docker 이미지 태그 미고정 — 공급망 오염 위험",
@@ -424,9 +442,12 @@ RULES_V5_EXT += [
     _r("SBOM-LICENSE-CONFLICT",
        "GPL/AGPL 라이선스 충돌 — 상용 소프트웨어 법적 위험",
        "MEDIUM", 5.0,
-       {"iac": [r'"license".*(?:GPL-3\.0|AGPL-3\.0)',
-                r"license.*GNU General Public"]},
-       category="공급망/SBOM 보안"),
+       # 2026-12-17 파일럿 43건 전부가 lockfile 의존성 줄이었다. 게다가 `LGPL-3.0` 이
+       # `GPL-3.0` 부분 문자열로 걸렸다. 우리가 **선언한** 라이선스만, 잠금 파일 제외로 본다.
+       {"iac": [r'"license"\s*:\s*"(?:A?GPL-3\.0)',
+                r"^\s*license\s*=\s*['\"]A?GPL-3\.0",
+                r'"license"\s*:\s*"GNU General Public']},
+       category="공급망/SBOM 보안", match_filter="dependency_manifest"),
 ]
 
 # ══════════════════════════════════════════════════════════
@@ -557,6 +578,8 @@ RULES_V5_EXT += [
                        r"crypto\.createHash\s*\(\s*[\"']sha1[\"']"]},
        owasp="A02:2025 - Cryptographic Failures",cwe=["CWE-327","CWE-328"],
        fix="SHA-256 이상의 강력한 해시 알고리즘과 AES-256을 사용하십시오.",
+       # 식별자·중복제거용 해시(`hashlib.sha1(slug)[:8]`)는 LOW, 인증·서명·무결성 자리는 HIGH.
+       match_filter="weak_hash_context",
        category="KISA 암호화"),
 
     _r("KR-GOV-KISA-2-02-HARDCODED-KEY","하드코딩된 암호화 키 — 키 노출로 암호화 무력화","CRITICAL",9.8,
@@ -569,13 +592,16 @@ RULES_V5_EXT += [
        category="KISA 암호화"),
 
     _r("KR-GOV-KISA-2-03-RAND-WEAK","예측 가능한 난수 생성 — 보안 목적에 안전하지 않은 난수 사용","HIGH",7.5,
-       {"python":[r"random\.(?:random|randint|choice)\s*\(",
-                  r"import random(?!.*secrets|.*os\.urandom)"],
-        "java":[r"new Random\(\)(?!.*SecureRandom)",
+       {"python":[r"random\.(?:random|randint|randrange|choice|choices|shuffle|uniform|getrandbits|sample)\s*\(",
+                  r"random\.Random\s*\("],
+        "java":[r"new Random\s*\(\s*\)",
                 r"Math\.random\(\).*(?:token|key|password|nonce)"],
-        "javascript":[r"Math\.random\(\).*(?:token|key|password|nonce|session)"]},
+        "javascript":[r"Math\.random\(\)[^;\n]*(?:token|key|password|nonce|session|otp|coupon)"]},
        owasp="A02:2025 - Cryptographic Failures",cwe=["CWE-330","CWE-338"],
        fix="secrets.token_hex() (Python), SecureRandom (Java), crypto.randomBytes() (Node.js)를 사용하십시오.",
+       # `import random` 한 줄만으로는 취약이 아니다(2026-12-17 파일럿 10건). 사용 자리를 보고,
+       # 보안 목적이 아니면 LOW 로 내린다(2-09-RAND-001 과 같은 훅).
+       match_filter="rand_security_context",
        category="KISA 암호화"),
 
     _r("KR-GOV-KISA-3-01-MISSING-AUTH","인증 없는 중요 기능 — 인증 우회로 중요 기능 접근","CRITICAL",9.8,
@@ -612,16 +638,22 @@ RULES_V5_EXT += [
                   r"app\.run\s*\(.*debug\s*=\s*True"],
         "javascript":[r"res\.json\s*\(\s*\{\s*error:\s*err\.message",
                        r"res\.send\s*\(\s*err\.stack",
-                       r"console\.error.*req|res"]},
+                       # 2026-12-17 파일럿 7,152건의 원인: `console\.error.*req|res` 는
+                       # `(console.error.*req)|(res)` 로 읽혀 **res 가 들어간 아무 줄**
+                       # (results·preset·address·aria-pressed)이 걸렸다. 요청·응답 객체를
+                       # 통째로 찍는 줄만 보도록 단어 경계를 넣는다.
+                       r"console\.(?:error|warn)\s*\([^)\n]*\b(?:req|res)\b"]},
        owasp="A05:2025 - Security Misconfiguration",cwe=["CWE-209","CWE-200"],
        category="KISA 에러 처리"),
 
     _r("KR-GOV-KISA-4-02-SENSITIVE-LOG","민감 정보 로그 기록 — 패스워드·PII 평문 로그","HIGH",8.0,
-       {"python":[r"logging\.\w+\s*\(.*(?:password|passwd|secret|credit_card)",
-                  r"print\s*\(.*password|print\s*\(.*secret"],
-        "java":[r"log\.\w+\s*\(.*(?:password|passwd|secret|ssn)",
-                r"System\.out\.print.*(?:password|secret)"],
-        "javascript":[r"console\.\w+\s*\(.*(?:password|passwd|secret|token|ssn)"]},
+       {"python":[r"logging\.\w+\s*\([^)\n]*(?:password|passwd|credit_card|ssn|secret_key|api_secret|client_secret|access_token)",
+                  r"print\s*\([^)\n]*(?:password|passwd|secret_key|api_secret|client_secret)"],
+        "java":[r"log\.\w+\s*\([^)\n]*(?:password|passwd|ssn|secret_key|client_secret)",
+                r"System\.out\.print[^\n]*(?:password|secret_key|client_secret)"],
+        # 2026-12-17 파일럿 5건: `{secret}`(비밀기록물 건수 변수)을 총찍는 운영 스크립트가 걸렸다.
+        # 자격증명 이름만 본다 — '건수'를 세는 변수 `secret` 은 로그 노출이 아니다.
+        "javascript":[r"console\.\w+\s*\([^)\n]*(?:password|passwd|ssn|secret_key|apiSecret|clientSecret|access_token)"]},
        owasp="A09:2025 - Security Logging and Monitoring Failures",cwe=["CWE-532"],
        fix="로그에 민감 정보를 절대 기록하지 마십시오. 필요 시 마스킹(****) 처리 후 기록하십시오.",
        category="KISA 에러 처리"),
@@ -638,9 +670,11 @@ RULES_V5_EXT += [
        category="KISA 파일 업로드"),
 
     _r("KR-GOV-KISA-5-02-OPEN-REDIRECT","URL 검증 없는 리다이렉트 — 피싱 공격 가능","HIGH",7.4,
-       {"python":[r"return redirect\s*\(.*request\.|return redirect\s*\(.*user"],
-        "javascript":[r"res\.redirect\s*\(.*req\.query",
-                       r"window\.location\.href\s*=.*(?:url|redirect|next)"]},
+       {"python":[r"return\s+redirect\s*\([^)\n]*(?:request\.(?:args|form|GET|POST)|user_url|next_url)"],
+        "javascript":[r"res\.redirect\s*\([^)\n]*req\.(?:query|body|params)",
+                       # `mailtoUrl` 같은 이름이 `url` 부분 문자열로 걸렸다 — 단어 경계를 넣는다.
+                       r"window\.location\.href\s*=[^;\n]*\b(?:url|redirect|next|nextUrl|next_url|"
+                       r"returnUrl|return_url|targetUrl|target_url)\b"]},
        owasp="A01:2025 - Broken Access Control",cwe=["CWE-601"],
        category="KISA 보안 기능"),
 
@@ -665,23 +699,34 @@ RULES_V5_EXT += [
        category="KISA 보안 기능"),
 
     _r("KR-GOV-KISA-5-05-XXSS","XSS — 사용자 입력이 HTML에 미검증 출력","CRITICAL",9.3,
-       {"python":[r"return.*render.*template.*(?:request\.|user_input|%s.*%)",
-                  r"Markup\s*\(.*(?:request\.|user)",
-                  r"\.format\s*\(.*request\.",r"\.format\s*\(.*user"],
+       {"python":[r"return[^\n]*render[^\n]*(?:request\.(?:args|form|json|values|GET|POST)|user_input)",
+                  r"Markup\s*\([^)\n]*(?:request\.|user_input)",
+                  r"\.format\s*\([^)\n]*(?:request\.(?:args|form|json)|user_input)"],
         "java":[r"out\.print.*request\.getParameter",
                 r"response\.getWriter.*print.*request\.getParameter"],
-        "javascript":[r"innerHTML\s*=\s*(?!.*sanitize|.*DOMPurify)",
-                       r"document\.write\s*\(",
-                       r"\.html\s*\(\s*(?:req\.|user|input)"]},
+        # 2026-12-17 파일럿 152건은 KR-GOV-KISA-1-04-XSS-001 과 같은 줄을 두 번 센 것이었다
+        # (`innerHTML = (?!.*sanitize)` 는 거의 모든 innerHTML 대입을 통과시킨다).
+        # 중복을 없애고, 이 룰은 **요청에서 온 값이 HTML 로 나가는 줄**만 본다(출력 싱크 일반은 XSS-001).
+        "javascript":[r"(?:inner|outer)HTML\s*=\s*[^;\n]*(?:req\.(?:query|body|params|headers|cookies)|"
+                       r"request\.(?:query|body|params)|location\.(?:search|hash)|"
+                       r"document\.(?:URL|referrer)|params\.get\s*\()",
+                       r"document\.write(?:ln)?\s*\([^)\n]*(?:req\.|location\.(?:search|hash)|document\.URL)",
+                       r"\.html\s*\(\s*(?:req\.|params\.get\s*\(|location\.search)"]},
        owasp="A03:2025 - Injection",cwe=["CWE-79","CWE-80"],
        fix="출력 시 반드시 HTML 인코딩을 적용하십시오. React/Angular의 자동 인코딩을 활용하십시오.",
        category="KISA 입력 검증"),
 
     _r("KR-GOV-KISA-5-06-SSRF","서버사이드 요청 위조(SSRF) — 내부 서비스 무단 접근","CRITICAL",9.0,
-       {"python":[r"requests\.(?:get|post|put)\s*\(.*(?:request\.|user_input|url_param)",
-                  r"urllib\.request\.urlopen\s*\(.*(?:request\.|user|input)"],
-        "javascript":[r"fetch\s*\(.*(?:req\.query|req\.body|user|input)",
-                       r"axios\.(?:get|post)\s*\(.*(?:req\.|user|input)"],
+       # 2026-12-17 파일럿 44건: `user`·`input` **부분 문자열**이라 `User-Agent` 헤더,
+       # `urllib.request.Request(` 같은 고정 호출이 전부 걸렸다. 입력 출처를 이름으로 지목한다.
+       {"python":[r"requests\.(?:get|post|put|delete|head|patch)\s*\([^)\n]*(?:request\.(?:args|form|json|values|GET|POST)|"
+                  r"user_input|user_url|target_url|input_url)",
+                  r"urllib\.request\.urlopen\s*\([^)\n]*(?:request\.(?:args|form|json)|"
+                  r"user_input|user_url|target_url|input_url)"],
+        "javascript":[r"fetch\s*\(\s*(?:req\.(?:query|body|params|headers)|request\.(?:query|body|params)|"
+                       r"userUrl|user_url|targetUrl|target_url|inputUrl|input_url)",
+                       r"fetch\s*\([^)\n]*(?:searchParams\.get\s*\(|req\.(?:query|body|params))",
+                       r"axios\.(?:get|post|put)\s*\(\s*(?:req\.|userUrl|user_url|targetUrl|target_url|inputUrl)"],
         "java":[r"new URL\s*\(.*request\.getParameter",
                 r"URL.*openConnection.*request\.getParameter"]},
        owasp="A10:2025 - Server-Side Request Forgery",cwe=["CWE-918"],
@@ -689,26 +734,29 @@ RULES_V5_EXT += [
        category="KISA 입력 검증"),
 
     _r("KR-GOV-KISA-5-07-DESERIAL","안전하지 않은 역직렬화 — 역직렬화 데이터 무검증","CRITICAL",9.8,
-       {"python":[r"pickle\.loads\s*\(.*(?:request\.|user|input)",
+       {"python":[r"pickle\.loads\s*\([^)\n]*(?:request\.(?:args|form|data|json)|user_input|user_data)",
                   r"yaml\.load\s*\((?!.*Loader=yaml\.SafeLoader)"],
         "java":[r"ObjectInputStream\s*\((?![\s\S]{0,200}validateObjectClass)",
                 r"readObject\s*\(\s*\)(?![\s\S]{0,50}validate)"],
-        "javascript":[r"JSON\.parse\s*\(.*(?:eval|Function)",
-                       r"deserialize.*(?:class|type).*(?:request|user|input)"]},
+        # 2026-12-17 파일럿 5건: `JSON.parse(tc.function.arguments)` 의 "function" 이
+        # `Function` 으로 걸렸다(대소문자 무시). eval·new Function **호출**만 본다.
+        "javascript":[r"JSON\.parse\s*\([^\n]*(?:\beval\s*\(|\bnew\s+Function\s*\()",
+                       r"deserialize\w*\s*\([^\n]*(?:req\.|request\.|user_input)"]},
        owasp="A08:2025 - Software and Data Integrity Failures",cwe=["CWE-502"],
        fix="역직렬화 전 무결성 검증(HMAC 서명)을 수행하고, pickle 대신 JSON을 사용하십시오.",
        category="KISA 보안 기능"),
 
     _r("KR-GOV-KISA-6-01-SBOM","소프트웨어 공급망 — 서드파티 라이브러리 취약점 탐지","HIGH",8.0,
+       # 파일 이름 '언급'(워크플로 경로 필터·단계 이름)은 공급망 신호가 아니다 — 세 개 다 그런 줄이었다.
        {"iac":[r"requirements\.txt|package\.json|pom\.xml|build\.gradle"]},
        owasp="A06:2025 - Vulnerable Components",cwe=["CWE-1357"],
        fix="정기적으로 SCA(Software Composition Analysis)를 수행하고 취약한 의존성을 업데이트하십시오.",
-       category="KISA 공급망"),
+       category="KISA 공급망", match_filter="self_manifest"),
 
     _r("KR-GOV-KISA-6-02-IAC-PRIV","IaC 과도한 권한 — Terraform/K8s 최소 권한 미적용","HIGH",8.5,
-       {"iac":[r"Action.*\*|actions.*\[.*\*.*\]",
-               r"Effect.*Allow.*\n.*Action.*\*",
-               r"cluster-admin|SecurityContext.*privileged.*true"]},
+       {"iac":[r"['\"]Action['\"]\s*:\s*['\"]\*['\"]",
+               r"['\"]Action['\"]\s*:\s*\[\s*['\"]\*['\"]",
+               r"cluster-admin|privileged\s*:\s*true"]},
        owasp="A05:2025 - Security Misconfiguration",cwe=["CWE-250"],
        fix="최소 권한 원칙에 따라 IAM 정책을 최소화하고 와일드카드(*) 권한을 제거하십시오.",
        category="KISA 공급망"),

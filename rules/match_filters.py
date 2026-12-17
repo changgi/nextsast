@@ -468,5 +468,229 @@ def toctou_fs(line: str, match: Any, ctx: Dict) -> bool:
     return bool(sensitive and (writes or danger))
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# 파일 단위 도우미 — 아래 필터들은 한 줄로는 알 수 없는 '파일 전체' 사실을 본다
+# ══════════════════════════════════════════════════════════════════════════════
+def _file_lines(ctx: Dict) -> List[str]:
+    return _ctx_lines(ctx)[0]
+
+
+def _file_has(ctx: Dict, pattern: str) -> bool:
+    lines = _file_lines(ctx)
+    if not lines:
+        return False
+    rx = re.compile(pattern, re.I)
+    return any(rx.search(ln) for ln in lines)
+
+
+def _first_in_file(ctx: Dict, pattern: str) -> bool:
+    """이 파일에서 `pattern` 이 처음 걸린 줄이면 True.
+
+    "무엇이 몇 개 있느냐"가 아니라 "이 파일에 있다/없다"가 판단 기준인 룰
+    (MCP 도구 등록·CI 스텝·배포 job)에서 파일당 1건으로 접는 데 쓴다.
+    """
+    lines, idx = _ctx_lines(ctx)
+    if not lines:
+        return True
+    if idx is None:
+        return True
+    rx = re.compile(pattern, re.I)
+    for j, ln in enumerate(lines):
+        if rx.search(ln):
+            return j == idx
+    return True
+
+
+def _path(ctx: Dict) -> str:
+    return (ctx.get("filepath") or "").replace("\\", "/")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑩ 의존성 잠금 파일 — SBOM-LICENSE-CONFLICT
+# ══════════════════════════════════════════════════════════════════════════════
+# 잠금 파일의 `"license": "LGPL-3.0"` 는 **우리 코드의 라이선스**가 아니라
+# 의존성 1개마다 적힌 메타데이터다. 여기서 충돌을 세면 의존성 수만큼 finding 이 나온다.
+# (2026-12-17 파일럿: 43건 전부 lockfile 의존성 줄)
+_LOCKFILE = re.compile(
+    r"(?:^|/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|"
+    r"bun\.lockb|composer\.lock|Cargo\.lock|poetry\.lock|Pipfile\.lock|go\.sum|"
+    r"Gemfile\.lock|packages\.lock\.json|mix\.lock|pubspec\.lock)$",
+    re.I,
+)
+_LICENSE_DECL = r"['\"]license['\"]\s*:|^\s*license\s*="
+
+
+@register("dependency_manifest")
+def dependency_manifest(line: str, match: Any, ctx: Dict) -> bool:
+    """라이선스 충돌은 **우리가 선언한** 라이선스 자리에서만 본다(잠금 파일 제외, 파일당 1건)."""
+    if _LOCKFILE.search(_path(ctx)):
+        return False
+    return _first_in_file(ctx, _LICENSE_DECL)
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑪ MCP 감사 로그 — MCP-NO-AUDIT-LOG
+# ══════════════════════════════════════════════════════════════════════════════
+_AUDIT_IMPL = re.compile(
+    r"(?:audit[_-]?log|log[_-]?audit|appendAudit|writeAudit|auditRecord|"
+    r"auditTrail|\baudit\s*\(|감사\s*로그)",
+    re.I,
+)
+
+
+@register("mcp_audit_log")
+def mcp_audit_log(line: str, match: Any, ctx: Dict) -> bool:
+    """MCP 서버가 도구 등록마다 1건씩 나오던 것을 파일 단위 신호로 접는다.
+
+    * 파일 어딘가에 감사 로그 호출이 있으면 도구별 finding 을 만들지 않는다.
+    * 없으면 **첫 도구 등록 줄에서 1건**만 남긴다(34개 도구 → 서버 1건).
+    """
+    if _file_has(ctx, _AUDIT_IMPL.pattern):
+        return False
+    return _first_in_file(ctx, r"@?mcp\.tool|server\.tool")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑫ CI 시크릿 스캔 — CI-AI-SECRET-SCAN-SKIP
+# ══════════════════════════════════════════════════════════════════════════════
+# `steps:(?![\s\S]{0,500}gitleaks)` 는 L1 이 **줄 단위**로 매칭하므로 앞을 볼 수 없다.
+# 그래서 `steps:` 가 있는 모든 워크플로가 걸렸다(2026-12-17 파일럿 26건 = steps: 줄 수).
+_SECRET_SCAN_STEP = re.compile(
+    r"gitleaks|trufflehog|detect-secrets|detect_secrets|git-secrets|talisman|"
+    r"secret[ _-]?scann?er?|시크릿\s*스캔",
+    re.I,
+)
+
+
+@register("ci_secret_scan")
+def ci_secret_scan(line: str, match: Any, ctx: Dict) -> bool:
+    """워크플로 파일 **어딘가**에 시크릿 스캔 단계가 있으면 통과, 없으면 파일당 1건."""
+    lines = _file_lines(ctx)
+    if lines and any(_SECRET_SCAN_STEP.search(ln) for ln in lines):
+        return False
+    return _first_in_file(ctx, r"^\s*(?:-\s+)?steps:\s*$")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑬ 서버 종료 — RELIABILITY-NO-GRACEFUL-SHUTDOWN
+# ══════════════════════════════════════════════════════════════════════════════
+_SERVER_BOOT = re.compile(
+    r"\.listen\s*\(|createServer\s*\(|new\s+(?:Fastify|Koa|Hono)\s*\(|express\s*\(\s*\)",
+    re.I,
+)
+
+
+@register("server_process")
+def server_process(line: str, match: Any, ctx: Dict) -> bool:
+    """서버를 띄우지 않는 CLI 스크립트의 `process.exit(1)` 는 정상 종료다.
+
+    2026-12-17 파일럿: `scripts/seed.ts`·`ci-*.mjs` 의 `process.exit(1)` 6건.
+    `app.run(` (python) 패턴은 이 필터를 달지 않는다.
+    """
+    if not _file_has(ctx, _SERVER_BOOT.pattern):
+        return False
+    return _first_in_file(ctx, r"process\.exit\s*\(\s*[01]\s*\)")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑭ 배포 롤백 — RELIABILITY-DEPLOY-NO-ROLLBACK
+# ══════════════════════════════════════════════════════════════════════════════
+_ROLLBACK = re.compile(
+    r"rollback|rollout\s+undo|--rollback|previous[_-]?deploy|revert",
+    re.I,
+)
+
+
+@register("deploy_rollback")
+def deploy_rollback(line: str, match: Any, ctx: Dict) -> bool:
+    """워크플로 파일에 롤백 경로가 있으면 통과, 없으면 배포 파일당 1건."""
+    if _file_has(ctx, _ROLLBACK.pattern):
+        return False
+    return _first_in_file(ctx, r"^\s*deploy:|\bkubectl\s+apply\b")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑮ 의존성 잠금 — SBOM-NO-LOCKFILE
+# ══════════════════════════════════════════════════════════════════════════════
+_CI_INSTALL_PATH = re.compile(
+    r"(?:^|/)(?:\.github/workflows/|Dockerfile|requirements[^/]*\.txt$|/ci/)",
+    re.I,
+)
+
+
+@register("ci_unpinned_install")
+def ci_unpinned_install(line: str, match: Any, ctx: Dict) -> bool:
+    """`pip install X` 는 CI·Dockerfile·requirements 안에서만, 파일당 1건."""
+    if not _CI_INSTALL_PATH.search(_path(ctx)):
+        return False
+    return _first_in_file(ctx, r"pip\s+install")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑯ 의존성 목록 — KR-GOV-KISA-6-01-SBOM
+# ══════════════════════════════════════════════════════════════════════════════
+_MANIFEST_FILE = re.compile(
+    r"(?:^|/)(?:requirements[^/]*\.txt|package\.json|pom\.xml|build\.gradle[^/]*)$",
+    re.I,
+)
+
+
+@register("self_manifest")
+def self_manifest(line: str, match: Any, ctx: Dict) -> bool:
+    """`package.json` 이라는 **파일 이름 언급**(워크플로 경로 필터·단계 이름)은 공급망 신호가 아니다."""
+    if not _MANIFEST_FILE.search(_path(ctx)):
+        return False
+    return _first_in_file(ctx, r"requirements\.txt|package\.json|pom\.xml|build\.gradle")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑰ 약한 해시 사용 문맥 — KR-GOV-KISA-2-01-CRYPTO-WEAK (심각도만)
+# ══════════════════════════════════════════════════════════════════════════════
+_SEC_HASH_CTX = re.compile(
+    r"password|passwd|비밀번호|token|signature|서명|integrity|hmac|cert|인증|verify|"
+    r"secret|salt|비밀|전자서명",
+    re.I,
+)
+
+
+@register("weak_hash_context")
+def weak_hash_context(line: str, match: Any, ctx: Dict) -> bool:
+    """매칭은 유지하고 심각도만 문맥으로 가른다(_severity_weak_hash 참조)."""
+    return True
+
+
+@register_severity("weak_hash_context")
+def _severity_weak_hash(line: str, match: Any, ctx: Dict) -> Optional[str]:
+    """`hashlib.sha1(slug)` 같이 **식별자·중복제거**용 해시는 LOW, 인증·서명·무결성 자리는 HIGH."""
+    decl = [ln for ln in _prev_lines(ctx, 2) if _DECL_LINE.search(ln)]
+    window = [line] + decl
+    return "HIGH" if any(_SEC_HASH_CTX.search(w) for w in window) else "LOW"
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑱ 자격증명 유출 — SKILL-CRED-STEAL
+# ══════════════════════════════════════════════════════════════════════════════
+_CRED_READ = re.compile(
+    r"(?:readFile|readFileSync|read_text|\.read\s*\(|open\s*\(|cat\s+|copyFile|getItem)", re.I)
+_CRED_EGRESS = re.compile(
+    r"(?:fetch\s*\(|axios|https?\.request|requests\.(?:post|put)|urlopen|smtplib|"
+    r"send_mail|upload|\bnc\s)", re.I)
+
+
+@register("cred_egress")
+def cred_egress(line: str, match: Any, ctx: Dict) -> bool:
+    """자격증명 **파일을 읽고** 가까운 줄에서 밖으로 보낼 때만 탈취다.
+
+    * 같은 줄에 전송 호출이 있으면 유지(한 줄짜리 탈취 코드).
+    * 읽기만 있는 줄에서, 다음 3줄 안에 전송 호출이 있으면 유지(읽고-보내기).
+    * 그 밖(설정에서 키를 읽어 정상 API 에 Bearer 로 붙이는 줄)은 탈취가 아니다.
+    """
+    if _CRED_EGRESS.search(line):
+        return True
+    if not _CRED_READ.search(line):
+        return False
+    return any(_CRED_EGRESS.search(ln) for ln in _next_lines(ctx, 3))
+
+
 def summary() -> Dict[str, List[str]]:
     return {"filters": sorted(FILTERS)}
