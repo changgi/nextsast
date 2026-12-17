@@ -200,7 +200,11 @@ RULES_V5_EXT += [
 
     _r("CI-AI-SECRET-SCAN-SKIP",
        "CI/CD 파이프라인 시크릿 스캔 단계 없음",
-       "HIGH", 7.5,
+       # 2026-12-17 5차 — 171룰 기준선 전환을 앞두고 HIGH → MEDIUM. 시크릿 스캔 단계가
+       # 없는 워크플로는 "유출"이 아니라 "유출을 잡을 장치가 없다"는 예방 격차다.
+       # 파일당 1건으로 이미 좁혀 두었고(run_org_scan.py 전수 102건), HIGH 로 두면
+       # 171룰 전환의 HIGH 증가분 대부분을 이 예방 룰이 차지한다.
+       "MEDIUM", 5.5,
        # L1 은 줄 단위로 매칭하므로 부정형 전방 탐색은 같은 줄만 본다 → 모든 `steps:` 가 걸렸다.
        # 파일 전체를 보는 필터(ci_secret_scan)로 옮겼다.
        {"iac": [r"^\s*(?:-\s+)?steps:\s*$"]},
@@ -643,7 +647,11 @@ RULES_V5_EXT += [
        owasp="A01:2025 - Broken Access Control",cwe=["CWE-352"],
        category="KISA 보안 기능", match_filter="csrf_guard"),
 
-    _r("KR-GOV-KISA-4-01-ERROR-INFO","오류 메시지를 통한 정보 노출 — 스택 트레이스·DB 오류 노출","HIGH",7.5,
+    _r("KR-GOV-KISA-4-01-ERROR-INFO","오류 메시지를 통한 정보 노출 — 스택 트레이스·DB 오류 노출",
+       # 2026-12-17 5차 — 171룰 기준선 전환을 앞두고 HIGH → MEDIUM. 탐지는 그대로 두고
+       # 심각도만 내린다(run_org_scan.py 전수 298건). 담긴 값은 대부분 `str(e)`·`err.message`
+       # 한 줄로, 스택 트레이스·DB 접속 문자열·환경변수가 통째로 나가는 경우는 아니다.
+       "MEDIUM",5.5,
        {"python":[r"return.*traceback|return.*str\(e\)|except.*return.*exception",
                   r"app\.run\s*\(.*debug\s*=\s*True"],
         "javascript":[r"res\.json\s*\(\s*\{\s*error:\s*err\.message",

@@ -728,6 +728,18 @@ class TestErrorInfoAlternation:
         """상태 코드(`res.status`)를 찍는 것은 응답 본문·헤더 노출이 아니다."""
         assert not scan_rule(new_rules, self.R, code), code
 
+    def test_rule_severity_is_medium(self, new_rules):
+        """2026-12-17 5차 — 171룰 기준선 전환에 맞춰 HIGH → MEDIUM(탐지는 유지).
+
+        HIGH 로 두면 171룰 전수에서 HIGH 가 +298 된다(실측). 심각도를 되돌리면 잡는다.
+        """
+        assert new_rules[self.R]["severity"] == "MEDIUM"
+
+    def test_finding_carries_medium_severity(self, new_rules):
+        """심각도는 룰 정의뿐 아니라 finding 에도 그대로 실려야 점수 가중치가 바뀐다."""
+        rows = scan_rule(new_rules, self.R, "console.error('요청 실패', req);")
+        assert rows and rows[0].severity == "MEDIUM"
+
 
 class TestXXSSIsNotADuplicateOfXSS001:
     """K2. KR-GOV-KISA-5-05-XXSS — `innerHTML = (?!sanitize)` 가 XSS-001 과 같은 줄을 두 번 셌다."""
@@ -871,6 +883,17 @@ class TestCiSecretScanStep:
                     "  b:\n    steps:\n      - run: y\n")
         assert len(scan_rule(new_rules, self.R, two_jobs,
                              ".github/workflows/ci.yml", "iac")) == 1
+
+    def test_rule_severity_is_medium(self, new_rules):
+        """2026-12-17 5차 — 171룰 기준선 전환에 맞춰 HIGH → MEDIUM(예방 격차).
+
+        HIGH 로 두면 171룰 전수에서 HIGH 가 +102 된다(파일당 1건 · 실측).
+        """
+        assert new_rules[self.R]["severity"] == "MEDIUM"
+
+    def test_finding_carries_medium_severity(self, new_rules):
+        rows = scan_rule(new_rules, self.R, self.NO_SCAN, ".github/workflows/test.yml", "iac")
+        assert rows and rows[0].severity == "MEDIUM"
 
 
 class TestTwilioKeyShape:

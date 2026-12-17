@@ -6,6 +6,31 @@
 
 ---
 
+## [Unreleased] — 2026-12-17 (5차) — 171룰 기준선 전환에 맞춘 심각도 조정 · CI 중복 사본 제거
+
+4차 전수(239저장소)에서 66룰 2,937 → 171룰 3,684(+747)이 됐고, 그 증가분의 60%가 두 룰이었다.
+두 룰의 **탐지는 그대로 두고 심각도만 HIGH → MEDIUM** 으로 내려, 171룰을 기본 룰셋으로 올린다.
+
+### 변경 — 심각도 (`rules/rules_v5_extended.py`)
+
+| 룰 | 이전 | 이후 | 전수 171룰 탐지 | 왜 |
+|---|---|---|---:|---|
+| `KR-GOV-KISA-4-01-ERROR-INFO` | HIGH (7.5) | **MEDIUM (5.5)** | 298 | 값이 대부분 `str(e)`·`err.message` 한 줄이다. 스택 트레이스·DB 접속 문자열·환경변수가 통째로 나가는 경우가 아니다 |
+| `CI-AI-SECRET-SCAN-SKIP` | HIGH (7.5) | **MEDIUM (5.5)** | 102 | 유출이 아니라 "유출을 잡을 장치가 없다"는 **예방 격차**다. 파일당 1건으로 이미 좁혀 두었다 |
+
+탐지는 유지되고 위험 점수 가중치만 HIGH(8) → MEDIUM(2) 로 바뀐다(`run_org_scan.py`).
+`tests/test_rule_false_positives.py` 에 회귀 4건을 더해 **룰 기본값과 finding 심각도**를 함께 고정했다.
+
+### 정리 — 중복 CI 보관본 제거
+
+`ci/github-workflows/ci.yml` 은 `.github/workflows/ci.yml` 과 **바이트까지 같은 사본**(245줄, `diff` 0)이었다.
+`.github/workflows/ci.yml` 이 실제로 실행되므로 사본을 지웠다. 남은 `security-scan.yml`·`nextsast.yml` 은
+`.github` 에 없는 원본이라 그대로 둔다. README 의 활성화 안내도 두 파일 기준으로 고쳤다.
+
+### 시험
+- `tests/test_rule_false_positives.py` 276 → **280 passed**
+- 전체 **1,314 passed · 2 skipped**(1,316 수집) · `gate_selftest` 4/4 · `e2e_gate` 2/2 · `verify_doc_sync --gate` 4/4
+
 ## [Unreleased] — 2026-12-17 (4차) — 신규 105룰 정규식 결함 정리 (171룰 파일럿 재측정)
 
 3차에서 L1 룰셋 배선을 고친 뒤 `--l1-ruleset all`(171룰) 파일럿이 5개 저장소에서
