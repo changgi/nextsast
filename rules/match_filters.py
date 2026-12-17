@@ -920,8 +920,21 @@ _PRESENCE_ONLY = re.compile(
 
 @register("log_pii")
 def log_pii(line: str, match: Any, ctx: Dict) -> bool:
-    """비밀 **값**이 찍히는 줄만 남긴다 — `'있음' if api_key else '없음'` 은 상태 신고다."""
-    return not _PRESENCE_ONLY.search(line)
+    """비밀 **값**이 찍히는 줄만 남긴다 — 상태 신고·설정 안내문은 로그 노출이 아니다.
+
+    * `'있음' if api_key else '없음'` — 존재 여부 신고
+    * `"ANTHROPIC_API_KEY 없음 — .env 를 확인하세요"` — **설정 안내문**
+    """
+    if _PRESENCE_ONLY.search(line):
+        return False
+    return not _CONFIG_HINT.search(line)
+
+
+_CONFIG_HINT = re.compile(
+    r"(?:없음|미설정|설정하세요|확인하세요|비어 ?있|not set|missing|not configured|"
+    r"please (?:set|configure)|required)",
+    re.I,
+)
 
 
 # ══════════════════════════════════════════════════════════════════════════════

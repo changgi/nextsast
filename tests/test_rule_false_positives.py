@@ -1582,3 +1582,15 @@ class TestRound6SecondPass:
         assert "ULTRA-MED-KR-001" in scan(
             engine, 'patient_data = json.dumps(rec)\nrequests.post("http://clinic.example/upload", patient_data)',
             "python", "clinic.py")
+
+
+class TestLogConfigHint:
+    """Q. 설정 안내문(`… API_KEY 없음 — .env 를 확인하세요`)은 로그 노출이 아니다."""
+
+    R = "KR-GOV-KISA-LOG-PII-001"
+
+    def test_missing_key_warning_is_not_a_leak(self, l1):
+        assert self.R not in l1_ids(l1, 'log.warning("ANTHROPIC_API_KEY 없음 — AI 기능 사용 불가. .env 파일을 확인하세요.")', "a.py")
+
+    def test_key_value_in_log_is_still_reported(self, l1):
+        assert self.R in l1_ids(l1, 'log.info(f"API Key: {api_key}")', "a.py")
