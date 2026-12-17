@@ -446,14 +446,16 @@ PART3_RULES: list[UltraRule] = [
             # ② 의 `approve(`/`reject(` 만 보면 JS Promise 의 reject( 까지 잡히므로, 핸들러 정의·
             #    이름·라우트처럼 '결재 처리'를 지목하는 문맥만 본다.
             r'\bdef\s+(?:approve|reject)\w*\s*\(',
-            r'(?:function|const|let|var)\s+(?:approve|reject)\w*\s*[(=]',
+            # JS 핸들러(화살표 함수) — `const approved = true` 같은 상태 변수는 제외
+            r'\b(?:function\s+(?:approve|reject)\w*\s*\(|(?:const|let|var)\s+(?:approve|reject)\w*\s*=\s*(?:async\s*)?\()',
             r'(?<!\.)\b(?:approve|reject)_?(?:request|approval|document|doc|order|payment|form)\w*\s*\(',
             r'\bsign(?:[_-]?(?:document|doc)|Document)(?:s|_request|Request)?\b',
             r'\bsign[_-]?off\s*\(',
             r'(?:@PostMapping|@RequestMapping|\bapp\.post|\brouter\.post|\broute\()\s*\(\s*["\'][^"\']*(?:approve|reject|sign|approval)',
             r'["\'`](?:POST|PUT)\s+/(?:approve|approval|reject|sign)',
             r'(?:action|href)\s*=\s*["\'][^"\']*/(?:approve|approval|reject|sign)',
-            r'(?:결재|승인)\s*(?:요청|처리|API|엔드포인트|버튼|라우트|컨트롤러)(?![^\n]*(?:csrf|token))',
+            # 한글은 '결재 처리 API' 처럼 기술 표면만 — '승인 요청' 같은 UI 문구는 제외
+            r'(?:결재|승인)[^\n]{0,6}?(?:API|엔드포인트|라우트|컨트롤러)(?![^\n]*(?:csrf|token))',
         ],
         languages=["java","python","javascript"],
         description="전자결재·전자서명에 CSRF 방어 없음 — 악성 사이트에서 무단 결재 가능",

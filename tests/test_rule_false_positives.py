@@ -115,6 +115,14 @@ class TestGOV004CsrfWordBoundary:
     def test_sign_off_call_is_detected(self, engine):
         assert "ULTRA-GOV-004" in scan(engine, 'sign_off(document_id)', "python", "views.py")
 
+    def test_state_variable_is_not_csrf(self, engine):
+        """`const approved = true` 같은 상태 변수와 `승인 요청` UI 문구는 결재 코드가 아니다."""
+        assert "ULTRA-GOV-004" not in scan(engine, 'const approved = true;', "javascript", "a.js")
+        assert "ULTRA-GOV-004" not in scan(engine, 'const rejected = rows.filter(x => x.no);',
+                                          "javascript", "a.js")
+        assert "ULTRA-GOV-004" not in scan(engine, 'notify("승인 요청이 도착했습니다")',
+                                          "javascript", "a.js")
+
     def test_approve_route_without_csrf_is_detected(self, engine):
         code = '@PostMapping("/approve")\npublic String approve(HttpServletRequest req) { return "ok"; }'
         assert "ULTRA-GOV-004" in scan(engine, code, "java", "ApprovalController.java")
