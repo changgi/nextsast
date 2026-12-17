@@ -7,7 +7,7 @@ from .ultra_rules_part3 import PART3_RULES
 ALL_ULTRA_RULES = ULTRA_RULES + EXTENDED_RULES + PART3_RULES
 
 def get_ultra_engine() -> UltraRulesEngine:
-    """135개 규칙 / 501패턴 통합 엔진 반환"""
+    """135개 규칙 / 503패턴 통합 엔진 반환"""
     return UltraRulesEngine(ALL_ULTRA_RULES)
 
 __all__ = [

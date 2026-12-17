@@ -689,8 +689,9 @@ ULTRA_RULES: List[UltraRule] = [
             # 계좌번호는 '계좌·account' 키워드가 숫자열을 지목한 경우에만 본다.
             r'(?:계좌\s*번호|계좌번호|account_number|account_no|acct_no|bank_account|bankAccount|acct)\s*[=:]?\s*["\']?\d{2,6}(?:[-\s]\d{2,6}){1,3}',
             r'(?:계좌|입금|송금|예금주|account|acct)[^\n]{0,20}\b\d{3,6}[-\s]\d{2,4}[-\s]\d{4,8}\b',
-            # 하이픈 3~4마디 + 끝 마디 4~8자리 — CSS z-index·전화번호·타임스탬프 같은 숫자열은 걸리지 않는다
-            r'\b(?!01[016789]-)\d{2,6}-\d{2,6}-\d{4,8}(?:-\d{2,6})?\b',
+            # 하이픈 3~4마디 + 끝 마디 4~8자리 — CSS z-index·타임스탬프 같은 숫자열은 걸리지 않는다.
+            # 0으로 시작하는 지역번호(02·031·044…)와 4-4-4-4 카드번호 모양은 계좌번호에서 뺀다.
+            r'(?<![\d-])(?!0\d{1,3}-)(?!\d{4}-\d{4}-\d{4}-\d{4}\b)\d{2,6}-\d{2,6}-\d{4,8}(?:-\d{2,6})?\b',
             # 은행명이 붙은 숫자열
             r'(?:국민|신한|우리|하나|농협|기업|SC제일|씨티|카카오뱅크|토스뱅크|부산|대구|경남|광주|전북|제주|수협|새마을|우체국)\s*은행?[^\n]{0,20}\d{2,6}(?:-\d{2,6}){1,3}',
             r'bank_account\s*=',
@@ -1223,9 +1224,11 @@ ULTRA_RULES: List[UltraRule] = [
             # DES.Create()·DES.new()·DESKeySpec·DESCryptoServiceProvider — 메서드·클래스 호출 형태
             r'\b(?i:des)(?:\.(?:new|Create|CreateEncryptor|CreateDecryptor|createCipheriv?|encrypt|decrypt)|KeySpec|CryptoServiceProvider)\b',
             # 문자열 리터럴 안의 알고리즘 이름 — Cipher.getInstance("DES/ECB/PKCS5Padding")
-            r'["\'](?:DES|DESede|TripleDES|3DES|Blowfish|RC2|RC4|ARC4|ARCFOUR)(?:/[\w-]+)*["\']',
+            # 대소문자를 구분한다: 음악 악보의 `"des"`(내림 라) 같은 문자열을 잡지 않는다.
+            r'["\'](?-i:(?:DES|DESede|TripleDES|3DES|Blowfish|RC4|RC2|ARC4|ARCFOUR))(?:/[\w-]+)*["\']',
             r'\b(?:3DES|TripleDES|Triple[-_ ]?DES|DESede)\b',
-            r'\b(?:RC4|RC2|ARC4|ARCFOUR)\b',
+            # RC4/RC2 — 변수명 rc2 같은 소문자 식별자를 잡지 않게 대소문자 구분
+            r'(?-i:\b(?:RC4|RC2|ARC4|ARCFOUR)\b)',
             r'\bfrom\s+[\w.]+\s+import\s+[^\n]*\b(?:DES|DES3|ARC4|Blowfish)\b',
             r'\bBlowfish\s*\(',
             r'\bSEED\s*128\s*bit',  # 128비트 SEED는 2030년까지 사용 제한 예정

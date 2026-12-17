@@ -64,6 +64,12 @@ class TestKR002DesWordBoundary:
                                       "java", "C.java")
         assert "ULTRA-KR-002" in scan(engine, 'rc4 = ARC4.new(key)', "python", "c.py")
 
+    def test_lowercase_variable_names_are_not_algorithms(self, engine):
+        """`rc2`(return code 변수)·음악 악보의 `"des"` 는 RC2/DES 사용이 아니다."""
+        assert "ULTRA-KR-002" not in scan(engine, 'rc2 = subprocess.run(cmd).returncode',
+                                          "python", "run.py")
+        assert "ULTRA-KR-002" not in scan(engine, 'note = "des"', "python", "score.py")
+
 
 # ══ ② ULTRA-GOV-004 — 전자결재 CSRF ═══════════════════════════════════════════
 class TestGOV004CsrfWordBoundary:
@@ -85,6 +91,21 @@ class TestGOV004CsrfWordBoundary:
     def test_comment_banner_is_not_csrf(self, engine):
         code = '# ─── Shadow AI: 비승인 SDK ────────────────────────────'
         assert "ULTRA-GOV-004" not in scan(engine, code, "python", "s.py")
+
+    def test_promise_reject_is_not_csrf(self, engine):
+        """JS Promise 의 reject(/rejects( 는 결재 반려가 아니다(2차 재스캔에서 실측)."""
+        code = 'new Promise((resolve, reject) => { reject(new Error("x")); });'
+        assert "ULTRA-GOV-004" not in scan(engine, code, "javascript", "sandbox.js")
+        assert "ULTRA-GOV-004" not in scan(engine, 'expect(fn()).rejects.toThrow();',
+                                          "javascript", "a.test.mjs")
+
+    def test_approve_route_in_html_form_is_detected(self, engine):
+        assert "ULTRA-GOV-004" in scan(engine, '<form action="/approve" method="post">',
+                                       "python", "t.html.py")
+
+    def test_js_approval_handler_is_detected(self, engine):
+        code = 'const approveDocument = async (req, res) => { res.json({ok: true}); };'
+        assert "ULTRA-GOV-004" in scan(engine, code, "javascript", "routes.js")
 
     def test_approve_route_without_csrf_is_detected(self, engine):
         code = '@PostMapping("/approve")\npublic String approve(HttpServletRequest req) { return "ok"; }'
@@ -126,6 +147,15 @@ class TestPIIKR005AccountNumber:
 
     def test_phone_number_is_not_counted_as_account(self, engine):
         assert "ULTRA-PII-KR-005" not in scan(engine, 'tel = "010-1234-5678"', "python", "a.py")
+        assert "ULTRA-PII-KR-005" not in scan(engine, 'tel = "031-730-8873"', "python", "a.py")
+        assert "ULTRA-PII-KR-005" not in scan(engine, 'tel = "02-000-0000"', "python", "a.py")
+
+    def test_card_number_is_not_counted_as_account(self, engine):
+        assert "ULTRA-PII-KR-005" not in scan(engine, 'card = "1234-5678-9012-3456"',
+                                              "javascript", "a.js")
+
+    def test_iso_date_is_not_an_account(self, engine):
+        assert "ULTRA-PII-KR-005" not in scan(engine, 'd = "2026-12-17"', "python", "a.py")
 
 
 # ══ ④ ULTRA-SC-002 — CI/CD 시크릿 ═════════════════════════════════════════════

@@ -443,11 +443,15 @@ PART3_RULES: list[UltraRule] = [
         patterns=[
             # 단어 경계 필수 — 예전 `(?:approve|reject|sign|결재|승인).*` 는 'sign' 이 design·assign·signal·
             # signature·findIndex 에, '결재'·'승인' 이 법령 설명문에 매칭됐다.
-            r'\b(?:approve|reject)(?:[_-]?(?:request|handler|route|endpoint|document|doc|documents?))\b',
-            r'\b(?:approve|reject)\w*\s*\((?![^\n]*(?:csrf|_token|xsrf))',
+            # ② 의 `approve(`/`reject(` 만 보면 JS Promise 의 reject( 까지 잡히므로, 핸들러 정의·
+            #    이름·라우트처럼 '결재 처리'를 지목하는 문맥만 본다.
+            r'\bdef\s+(?:approve|reject)\w*\s*\(',
+            r'(?:function|const|let|var)\s+(?:approve|reject)\w*\s*[(=]',
+            r'(?<!\.)\b(?:approve|reject)_?(?:request|approval|document|doc|order|payment|form)\w*\s*\(',
             r'\bsign(?:[_-]?(?:document|doc|request|off|transaction)|Document|Request|Off)\b',
             r'(?:@PostMapping|@RequestMapping|\bapp\.post|\brouter\.post|\broute\()\s*\(\s*["\'][^"\']*(?:approve|reject|sign|approval)',
             r'["\'`](?:POST|PUT)\s+/(?:approve|approval|reject|sign)',
+            r'(?:action|href)\s*=\s*["\'][^"\']*/(?:approve|approval|reject|sign)',
             r'(?:결재|승인)\s*(?:요청|처리|API|엔드포인트|버튼|라우트|컨트롤러)(?![^\n]*(?:csrf|token))',
         ],
         languages=["java","python","javascript"],
