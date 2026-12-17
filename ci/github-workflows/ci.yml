@@ -102,7 +102,17 @@ jobs:
             -q
 
       - name: 게이트 자기시험 — 결함을 넣어 실제로 멈추는지 확인
-        run: python scripts/gate_selftest.py
+        run: |
+          # bandit-fallback-regression 케이스는 'bandit 모듈은 import 되고 콘솔 스크립트는 PATH 에 없는' 조건을 가정한다
+          # (2026-12-15 회귀가 그 조건에서 났다). 러너에는 pip 가 콘솔 스크립트까지 설치하므로, 잠시 치워 그 조건을 만든다.
+          BANDIT_BIN="$(python -c "import shutil; print(shutil.which('bandit') or '')")"
+          HIDDEN=""
+          if [ -n "$BANDIT_BIN" ]; then mv "$BANDIT_BIN" "$BANDIT_BIN.hidden"; HIDDEN="$BANDIT_BIN.hidden"; fi
+          set +e
+          python scripts/gate_selftest.py
+          RC=$?
+          [ -n "$HIDDEN" ] && mv "$HIDDEN" "$BANDIT_BIN"
+          exit $RC
 
       - name: 문서–코드 수치 동기화 — 지난 값(1,031·1,032·룰 171)이 현재 주장으로 남지 않았는지
         run: python scripts/verify_doc_sync.py --gate
@@ -135,13 +145,14 @@ jobs:
       - name: SAST 스캔 (소스 코드 자체 검사)
         id: sast_scan
         run: |
+          set +e
           python main.py \
             --path . \
             --severity ${{ env.MIN_SEVERITY }} \
             --report json \
             --output-dir ./nextsast-results \
-            --enable-agents \
-          ; echo "exit_code=$?" >> $GITHUB_OUTPUT
+            --enable-agents
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
         continue-on-error: true
 
       - name: IaC 스캔
