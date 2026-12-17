@@ -29,11 +29,21 @@ from typing import Any, Dict, Iterable, List, Optional
 
 # 필터 → 함수. 함수 시그니처: fn(line, match, ctx) -> bool (True = finding 유지)
 FILTERS: Dict[str, Any] = {}
+# 필터 → 심각도 훅. fn(line, match, ctx) -> str | None (None = 룰의 기본 심각도)
+SEVERITY_HOOKS: Dict[str, Any] = {}
 
 
 def register(name: str):
     def deco(fn):
         FILTERS[name] = fn
+        return fn
+    return deco
+
+
+def register_severity(name: str):
+    """같은 이름의 필터에 심각도 결정 훅을 붙인다(매칭은 유지, 심각도만 문맥으로)."""
+    def deco(fn):
+        SEVERITY_HOOKS[name] = fn
         return fn
     return deco
 
@@ -58,17 +68,55 @@ def check(names: Iterable[str], line: str, match: Any, ctx: Optional[Dict] = Non
     return True
 
 
+def severity_for(names: Iterable[str], line: str, match: Any,
+                 ctx: Optional[Dict] = None) -> Optional[str]:
+    """문맥상 심각도를 바꿔야 하면 그 값을, 아니면 None(룰 기본값)을 돌려준다."""
+    ctx = ctx or {}
+    for name in names:
+        fn = SEVERITY_HOOKS.get(name)
+        if fn is None:
+            continue
+        out = fn(line, match, ctx)
+        if out:
+            return out
+    return None
+
+
 # ══════════════════════════════════════════════════════════════════════════════
 # 공용 도우미
 # ══════════════════════════════════════════════════════════════════════════════
 def _next_lines(ctx: Dict, count: int = 1) -> List[str]:
     """현재 줄 다음의 비어 있지 않은 줄들(최대 count 개)."""
-    lines = ctx.get("lines") or []
-    idx = ctx.get("idx")
+    lines, idx = _ctx_lines(ctx)
     if idx is None or not lines:
         return []
     out: List[str] = []
     for ln in lines[idx + 1: idx + 1 + count * 3]:
+        if ln.strip():
+            out.append(ln)
+        if len(out) >= count:
+            break
+    return out
+
+
+def _ctx_lines(ctx: Dict) -> tuple:
+    """(lines, idx) — L1 은 lines/idx 를, Ultra 는 text/pos 를 준다. 둘 다 받는다."""
+    lines = ctx.get("lines")
+    idx = ctx.get("idx")
+    if lines is None and ctx.get("text") is not None:
+        lines = ctx["text"].splitlines()
+        pos = ctx.get("line")
+        idx = (pos - 1) if isinstance(pos, int) and pos > 0 else None
+    return (lines or []), idx
+
+
+def _prev_lines(ctx: Dict, count: int = 4) -> List[str]:
+    """현재 줄 앞의 비어 있지 않은 줄들(가까운 것부터, 최대 count 개)."""
+    lines, idx = _ctx_lines(ctx)
+    if idx is None or not lines:
+        return []
+    out: List[str] = []
+    for ln in reversed(lines[max(0, idx - count * 3): idx]):
         if ln.strip():
             out.append(ln)
         if len(out) >= count:
@@ -148,6 +196,20 @@ _HTML_SINK = re.compile(
     re.I,
 )
 
+# 살균(escape·sanitize) 래퍼를 거친 값 — 이미 이스케이프된 HTML 이라 XSS 로 세지 않는다.
+# 사람이 붙인 이름에 의존하는 보수적 목록이므로, 이름을 넓힐 때는 회귀 시험의
+# (오탐 0건 · 실제 탐지 유지) 쌍을 함께 늘린다.
+_SANITIZER_CALL = re.compile(
+    r"^(?:[\w$]+(?:\.[\w$]+)*\.)?(?:"
+    r"trustedHtml|trustedHTML|trusted_html|"
+    r"escapeHtml|escapeHTML|escape_html|escHtml|esc_html|"
+    r"htmlEscape|htmlEncode|html_encode|"
+    r"sanitizeHtml|sanitizeHTML|sanitize_html|sanitizeNode|sanitize_node|"
+    r"sanitize|cleanHtml|clean_html"
+    r")\s*\(",
+    re.I,
+)
+
 
 def _first_arg_after_comma(s: str) -> str:
     """`insertAdjacentHTML('beforeend', 값)` 의 두 번째 인수(값)만 남긴다."""
@@ -173,7 +235,7 @@ def _first_arg_after_comma(s: str) -> str:
 
 @register("html_output")
 def html_output(line: str, match: Any, ctx: Dict) -> bool:
-    """`innerHTML = ""`(초기화)·정적 상수 리터럴은 XSS 가 아니다.
+    """`innerHTML = ""`(초기화)·정적 상수 리터럴·살균 래퍼 통과값은 XSS 가 아니다.
 
     변수·표현식·템플릿 보간(`${}`)·문자열 결합은 그대로 잡는다.
     값이 다음 줄에 있으면(`$(id).innerHTML =` + 줄바꿈 + `"";`) 그 줄까지 본다.
@@ -186,8 +248,15 @@ def html_output(line: str, match: Any, ctx: Dict) -> bool:
         nxt = _next_lines(ctx, 1)
         if not nxt:
             return True
-        return _value_is_dynamic(nxt[0])
-    return _value_is_dynamic(rhs)
+        return _value_is_openly_dynamic(nxt[0])
+    return _value_is_openly_dynamic(rhs)
+
+
+def _value_is_openly_dynamic(expr: str) -> bool:
+    """살균 래퍼를 거친 값은 XSS 로 세지 않고, 그 밖은 _value_is_dynamic 판단을 따른다."""
+    if _SANITIZER_CALL.match(expr.strip()):
+        return False
+    return _value_is_dynamic(expr)
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -327,6 +396,67 @@ def user_path(line: str, match: Any, ctx: Dict) -> bool:
         return True
     # 파일명을 직접 이어 붙이는 형태는 입력 출처가 보이지 않아도 위험하다
     return bool(re.search(r"(?:\.\./|\.\.\\\\|%\s*2e|\.\.%)", line))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑧ 난수 사용 문맥 — KR-GOV-KISA-2-09-RAND-001 · ULTRA-CRYPTO-006
+# ══════════════════════════════════════════════════════════════════════════════
+# 보안 난수가 필요한 자리(인증·예약·토큰) — 여기서만 HIGH 로 남긴다.
+_SEC_RAND_CTX = re.compile(
+    r"(?:예약|booking|reserv|token|nonce|otp|one[_-]?time|session|\bsid\b|"
+    r"password|passwd|secret|api[_-]?key|auth|invit|coupon|voucher|ticket|"
+    r"captcha|verif|인증|발급|cert|license|crypto|getrandomvalues|uuid|\bcode\b)",
+    re.I,
+)
+
+
+@register("rand_security_context")
+def rand_security_context(line: str, match: Any, ctx: Dict) -> bool:
+    """매칭은 유지하고, **심각도만** 문맥으로 가른다(_severity_rand 참조)."""
+    return True
+
+
+@register_severity("rand_security_context")
+def _severity_rand(line: str, match: Any, ctx: Dict) -> Optional[str]:
+    """예약코드·토큰·인증 자리의 난수는 HIGH, 애니메이션·시드·섞기용은 LOW.
+
+    2026-12-17 실측: `Math.random()` 208건 중 대부분이 UI 지터·셔플·
+    `random.Random(seed)`(재현 가능한 샘플 생성)였고, 보안 난수 자리는 소수였다.
+    앞 3줄까지 보는 이유는 `def reservation_code(...)` 아래 줄에서 값이 만들어지는
+    형태를 잡기 위해서다.
+    """
+    text = match.group(0) if hasattr(match, "group") else str(match)
+    window = [text, line] + _prev_lines(ctx, 3)
+    return "HIGH" if any(_SEC_RAND_CTX.search(w) for w in window) else "LOW"
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ⑨ TOCTOU — ULTRA-BL-002 (검사-후-실행 파일 패턴)
+# ══════════════════════════════════════════════════════════════════════════════
+_BIZ_STATE = re.compile(r"balance|stock|재고|잔액|결제|payment|inventory", re.I)
+_WRITE_OPEN = re.compile(r"open\s*\([^)\n]*['\"][wax]", re.I)
+_DESTRUCTIVE = re.compile(
+    r"(?:unlink|remove|chmod|chown|rename|replace|rmtree|makedirs|mkdir|copy2?|move)\s*\(", re.I)
+_SECRET_PATH = re.compile(
+    r"(?:\btmp\b|/tmp|tempfile|\buploads?\b|\block(?:file)?\b|\.pid\b|\bsecret|\btoken|session)", re.I)
+
+
+@register("toctou_fs")
+def toctou_fs(line: str, match: Any, ctx: Dict) -> bool:
+    """`os.path.exists(...)` 뒤 `open(` 는 TOCTOU 이지만, 읽기·빌드 스크립트는 위험이 아니다.
+
+    2026-12-17 실측 78건 대부분이 빌드·렌더 스크립트의 `if os.path.exists(...)` 였다.
+    잔액·재고 같은 비즈니스 상태의 검사-후-변경, 임시·업로드·비밀 경로에 **쓰기**하는
+    경우만 남긴다.
+    """
+    text = match.group(0) if hasattr(match, "group") else str(match)
+    window = "\n".join([text, line] + _next_lines(ctx, 2))
+    if _BIZ_STATE.search(window):
+        return True
+    writes = bool(_WRITE_OPEN.search(window))
+    danger = bool(_DESTRUCTIVE.search(window))
+    sensitive = bool(_SECRET_PATH.search(window))
+    return bool(sensitive and (writes or danger))
 
 
 def summary() -> Dict[str, List[str]]:

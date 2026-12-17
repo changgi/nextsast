@@ -342,6 +342,9 @@ RULE_SET: List[Dict] = [
             "javascript": [r'Math\.random\s*\(\s*\)'],
             "java":       [r'new\s+Random\s*\(\s*\)', r'Math\.random\s*\(\s*\)'],
         },
+        # 난수 사용 자리로 심각도를 가른다 — 예약코드·토큰·인증은 HIGH, 애니메이션·
+        # 시드·섞기용은 LOW (2026-12-17 3차: 208건 중 대부분이 비보안 용도).
+        "match_filter": "rand_security_context",
     },
 
     {
@@ -450,8 +453,8 @@ RULE_SET: List[Dict] = [
 
     {
         "id": "KR-GOV-KISA-4-03-EXCEPT-001",
-        "message": "[MEDIUM] 빈 catch 블록이 예외를 무시합니다. 보안 오류가 침묵하여 Fail-open 상태가 됩니다. KISA-4-03 예외 처리 미흡.",
-        "severity": "MEDIUM",
+        "message": "[INFO] 빈 catch 블록이 예외를 무시합니다. 의도적으로 오류를 삼키는 자리(선택 기능·정리 단계)가 대부분이라 정보성으로 본다 — 원인 은폐를 막으려면 로그를 남기십시오. KISA-4-03 예외 처리 미흡.",
+        "severity": "INFO",
         "confidence": "HIGH",
         "engine_tier": "L1",
         "languages": ["python", "java", "javascript"],

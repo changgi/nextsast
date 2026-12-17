@@ -517,6 +517,7 @@ ULTRA_RULES: List[UltraRule] = [
         remediation="secrets.token_urlsafe(), crypto.randomBytes(), SecureRandom() 사용",
         cvss_base=7.5, exploitability="medium",
         tags=["random","prng","csrf","token","otp"],
+        match_filter="rand_security_context",
     ),
 
     # ══════════════════════════════════════════════════════════════════════
@@ -1019,6 +1020,7 @@ ULTRA_RULES: List[UltraRule] = [
         remediation="데이터베이스 트랜잭션, SELECT FOR UPDATE, 낙관적 잠금(Optimistic Lock) 사용",
         cvss_base=8.1, exploitability="medium",
         tags=["race-condition","toctou","concurrency","payment"],
+        match_filter="toctou_fs",
     ),
 
     # ══════════════════════════════════════════════════════════════════════
@@ -1387,16 +1389,19 @@ class UltraRulesEngine:
                         line = text[line_start:line_end]
                         snippet = text[max(0,m.start()-40):m.end()+40].strip()
                         # 문맥 필터 — 정규식이 맞아도 '오탐'이면 다음 매칭으로 넘어간다.
+                        ctx = {"text": text, "pos": m.start(), "line": line_no,
+                               "language": language, "filepath": filepath}
                         if filter_name and not match_filters.check(
-                                [filter_name], line, m,
-                                {"text": text, "pos": m.start(), "line": line_no,
-                                 "language": language, "filepath": filepath}):
+                                [filter_name], line, m, ctx):
                             continue
+                        # 문맥에 따라 심각도만 낮추는 훅(예: 비보안 용도 Math.random() → LOW)
+                        severity = (match_filters.severity_for([filter_name], line, m, ctx)
+                                    if filter_name else None) or rule.severity.value
                         findings.append({
                             "tool":            "ultra-rules",
                             "rule_id":         rule.id,
                             "rule_name":       rule.name,
-                            "severity":        rule.severity.value,
+                            "severity":        severity,
                             "category":        rule.category.value,
                             "cwe_ids":         rule.cwe_ids,
                             "owasp_refs":      rule.owasp_refs,

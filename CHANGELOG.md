@@ -6,6 +6,54 @@
 
 ---
 
+## [Unreleased] — 2026-12-17 (3차) — 살균 래퍼·난수 문맥·TOCTOU + L1 룰셋 배선 수정
+
+2차 재스캔(3,620건)의 남은 항목을 처리했다. 이번에는 정규식이 아니라 **값의 출처와 자리**를
+보는 필터·심각도 훅이 필요했다(`trustedHtml(html)` 는 이미 이스케이프된 값이고,
+애니메이션용 `Math.random()` 은 보안 난수 결함이 아니다).
+
+### 수정 — 배선 (중요)
+- **L1 룰셋이 66개로만 돌던 문제** — `scanner/hybrid_runner.py` 가 import 시점에
+  `from rules.rule_set import RULE_SET` 으로 리스트 객체를 붙잡아 두어, 호출자가
+  `rules.rule_set.RULE_SET = get_all_rules()`(171룰)로 바꿔도 반영되지 않았다.
+  이제 `active_rules()` 가 **호출 시점에** 모듈 속성을 읽는다. `HybridRunner(rules=…)` 로
+  명시하는 길도 열었고, `get_all_rules()` 는 룰 ID 기준 중복 제거로 **호출을 반복해도 171** 이다
+  (전에는 두 번째 호출이 276 으로 불어났다).
+
+### 추가 — 심각도 훅 (`rules/match_filters.py`)
+- `register_severity()` / `severity_for()` — 매칭은 유지하고 심각도만 문맥으로 바꾼다.
+  L1·Ultra 두 엔진이 같은 훅을 쓴다.
+
+### 수정 — 룰
+- **`KR-GOV-KISA-1-04-XSS-001`** (1,295건) — `innerHTML = trustedHtml(html)` 처럼 **살균 래퍼**
+  (`trustedHtml`·`escapeHtml`·`escHtml`·`htmlEncode`·`sanitizeHtml`·`DOMPurify.sanitize` …)를
+  거친 값은 XSS 가 아니다(187건). 살균 안 된 변수·보간·결합은 그대로 잡는다.
+- **`KR-GOV-KISA-4-03-EXCEPT-001`** (214건) — 빈 `catch (e) {}` 는 의도적으로 오류를 삼키는
+  자리가 대부분이라 **INFO** 로 내린다(탐지는 유지, 위험 점수 가중치 0).
+- **`KR-GOV-KISA-2-09-RAND-001`** (208건) · **`ULTRA-CRYPTO-006`** — 난수 자리로 심각도를
+  가른다. 예약코드·토큰·인증·세션 자리는 HIGH, UI 지터·색상·셔플·`random.Random(seed)` 은 LOW.
+- **`ULTRA-BL-002`** (78건) — `os.path.exists(...)` + `open(...)` TOCTOU 는 빌드·렌더 스크립트의
+  **읽기**에서 위험이 아니다. 잔액·재고 상태 변경, 임시·업로드·비밀 경로에 쓰기/삭제일 때만 남긴다.
+
+### 추가 — 스캔 파이프라인 (기본값 전환)
+- `--exclude-data-dirs` · `--exclude-test-paths` 를 **기본 ON** 으로 바꿨다(끄기: `--no-…`).
+  테스트 제외 범위는 **tests 계열만**(`tests/`·`test_*.py`·`*.spec.*`)으로 좁혔다 —
+  `samples/`·`examples/` 는 데모 앱의 실제 실행 코드라 남긴다.
+- `--exclude-self-fixtures` (기본 ON) — `nextsast` 자기 저장소의 룰 카탈로그(`rules/`)·
+  취약 예제(`samples/`)·회귀 시험(`tests/`)은 구조적 자기탐지라 뺕다.
+- `--l1-ruleset baseline|all` — 기본은 **baseline(66룰)** 으로 지난 회차와 같은 기준선을 지킨다.
+  `all`(171룰)은 신규 105룰의 탐지량·오탐 성향을 파일럿으로 재는 용도.
+- `--prev-run` — 비교 기준 run 을 지정해 정책 효과를 분리한다.
+
+### 시험
+- `tests/test_rule_false_positives.py` 129 → **168건**(3차 39건 추가, 살균 래퍼 XSS 회귀 1건 이동 포함).
+  결함마다 (오탐 0건 / 실제 탐지 유지) 쌍 — 배선은 "룰셋을 바꾸면 실제로 도는지"까지 고정한다.
+
+### 수치
+- pytest **1,202 passed · 2 skipped** (1,204 수집). 전수 재스캔·전후 수치는 아래 회차 보고 참조.
+
+---
+
 ## [Unreleased] — 2026-12-17 (2차) — 재스캔에 남은 오탐 정리 + 룰 문맥 필터
 
 1차 패치 뒤 재스캔(13,753건)에서 "다음 회차 대상"으로 남긴 항목을 처리했다. 이번 결함은

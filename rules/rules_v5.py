@@ -629,7 +629,20 @@ RULES_V5: List[Dict] = [
 
 
 def get_all_rules() -> List[Dict]:
-    """v2.0 기존 규칙 + v5.0 신규 규칙 + v5.0 확장 규칙 통합 (150개+)"""
+    """v2.0 기존 규칙 + v5.0 신규 규칙 + v5.0 확장 규칙 통합 (150개+)
+
+    룰 ID 기준 중복을 제거한다 — 호출 방식이 `rules.rule_set.RULE_SET = get_all_rules()`
+    처럼 자기 자신을 기반으로 다시 만드는 경우, 두 번째 호출이 171 → 276 으로 불어나
+    같은 파일에 룰을 두 번 적용하던 문제를 막는다(2026-12-17 3차).
+    """
     from rules.rule_set import RULE_SET
     from rules.rules_v5_extended import RULES_V5_EXT
-    return RULE_SET + RULES_V5 + RULES_V5_EXT
+    out: List[Dict] = []
+    seen = set()
+    for rule in RULE_SET + RULES_V5 + RULES_V5_EXT:
+        rid = rule.get("id")
+        if rid in seen:
+            continue
+        seen.add(rid)
+        out.append(rule)
+    return out

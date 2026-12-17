@@ -22,8 +22,26 @@ from typing import List, Dict, Optional, Tuple
 from dataclasses import dataclass, field
 from collections import defaultdict
 
-from rules.rule_set import RULE_SET
+from rules import rule_set as rule_registry
 from rules import match_filters
+
+
+def active_rules() -> List[Dict]:
+    """지금 활성 룰셋 — `rules.rule_set.RULE_SET` 을 **호출 시점에** 읽는다.
+
+    예전에는 `from rules.rule_set import RULE_SET` 으로 모듈 import 시점의 리스트
+    객체를 붙잡아 두었다. 그래서 호출자가 `rules.rule_set.RULE_SET = get_all_rules()`
+    로 룰셋을 171개로 바꿔도 L1 엔진은 기본 66개로만 돌았다(2026-12-17 전수 스캔에서
+    확인 — `RULES_V5`·`RULES_V5_EXT` 105개가 통째로 빠져 있었다).
+
+    `set_active_rules()`·`rules.rule_set.RULE_SET` 대입 모두 이제 실제로 반영된다.
+    """
+    return rule_registry.RULE_SET
+
+
+def set_active_rules(rules: List[Dict]) -> None:
+    """활성 룰셋을 바꾼다(모듈 속성 대입과 같은 효과를 이름으로 제공)."""
+    rule_registry.RULE_SET = list(rules)
 
 
 # 테스트·시험 코드 경로. 프로덕션 결함을 보는 룰(예: assert 남용)은 여기를 건너뛴다.
@@ -167,12 +185,19 @@ class L1Engine:
     단일 파일 스코프 패턴 매칭 + Python AST 심층 분석
     """
 
+    def __init__(self, rules: Optional[List[Dict]] = None):
+        # rules=None 이면 매 파일마다 active_rules() 를 읽는다(호출자가 룰셋을 바꿀 수 있다).
+        self.rules = rules
+
+    def rules_in_effect(self) -> List[Dict]:
+        return self.rules if self.rules is not None else active_rules()
+
     def analyze(self, filepath: str, content: str, language: str) -> List[Finding]:
         findings = []
         lines = content.splitlines()
         in_tests = is_test_path(filepath)
 
-        for rule in RULE_SET:
+        for rule in self.rules_in_effect():
             tier = rule.get("engine_tier", "L1")
             if tier == "L2":
                 continue  # L2는 L2Engine에서 처리
@@ -215,11 +240,16 @@ class L1Engine:
                             continue
                         meta = rule.get("metadata", {})
                         fid = _make_finding_id(filepath, i, rule["id"])
+                        # 문맥에 따라 심각도를 낮추는 훅(예: 애니메이션용 Math.random() → LOW)
+                        sev = match_filters.severity_for(
+                            filters, line, m,
+                            {"lines": lines, "idx": i - 1, "language": language,
+                             "filepath": filepath}) or rule.get("severity", "MEDIUM")
                         findings.append(Finding(
                             finding_id=fid,
                             rule_id=rule["id"],
                             rule_name=meta.get("kisa_code", "") + " " + rule["id"].split("-")[-2] if "-" in rule["id"] else rule["id"],
-                            severity=rule.get("severity", "MEDIUM"),
+                            severity=sev,
                             confidence=rule.get("confidence", "MEDIUM"),
                             engine_tier="L1",
                             filepath=filepath,
@@ -305,6 +335,12 @@ class L2Engine:
     Source → Propagation → Sanitizer 검사 → Sink 도달 탐지
     """
 
+    def __init__(self, rules: Optional[List[Dict]] = None):
+        self.rules = rules
+
+    def rules_in_effect(self) -> List[Dict]:
+        return self.rules if self.rules is not None else active_rules()
+
     def analyze_project(self, files_content: Dict[str, Tuple[str, str]]) -> List[Finding]:
         """
         files_content: {filepath: (language, content)}
@@ -314,7 +350,7 @@ class L2Engine:
         source_map = defaultdict(list)   # 변수명 → [(파일, 라인, 값)]
         sinkfindings = []
 
-        l2_rules = [r for r in RULE_SET if r.get("engine_tier") == "L2"]
+        l2_rules = [r for r in self.rules_in_effect() if r.get("engine_tier") == "L2"]
 
         for filepath, (lang, content) in files_content.items():
             lines = content.splitlines()
@@ -382,11 +418,17 @@ class L2Engine:
 # Hybrid Runner: L1 + L2 오케스트레이터
 # ─────────────────────────────────────────────────────────────────
 class HybridRunner:
-    def __init__(self, enable_l2: bool = True, verbose: bool = False):
-        self.l1 = L1Engine()
-        self.l2 = L2Engine()
+    def __init__(self, enable_l2: bool = True, verbose: bool = False,
+                 rules: Optional[List[Dict]] = None):
+        # rules=None → rules.rule_set.RULE_SET 을 호출 시점에 따른다(기본 66개).
+        # 명시하면 그 룰셋만 쓴다(`get_all_rules()` 171개 등).
+        self.l1 = L1Engine(rules)
+        self.l2 = L2Engine(rules)
         self.enable_l2 = enable_l2
         self.verbose = verbose
+
+    def rules_in_effect(self) -> List[Dict]:
+        return self.l1.rules_in_effect()
 
     def scan_files(self, filepaths: List[str]) -> Tuple[List[Dict], Dict]:
         """전체 파일 스캔 → Finding dict 리스트 + 통계"""

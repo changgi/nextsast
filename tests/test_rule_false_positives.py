@@ -327,7 +327,7 @@ class TestXssEmptyInitAndStaticLiteral:
         "box.innerHTML = '<b>' + name + '</b>';",               # 문자열 결합
         'w.document.write(htmlDoc(d));',                        # 함수 결과
         'w.document.write("<!DOCTYPE html>" + body);',           # 결합
-        'root.insertAdjacentHTML("beforeend", trustedHtml(modalHtml));',
+        'root.insertAdjacentHTML("beforeend", modalHtml);',      # 살균 안 된 값
     ])
     def test_dynamic_values_are_still_xss(self, l1, code):
         assert self.XSS in l1_ids(l1, code, "a.js", "javascript")
@@ -470,3 +470,197 @@ class TestPathAndContextFilters:
     def test_token_in_log_is_still_reported(self, l1):
         code = 'console.log("user token", token)'
         assert "KR-GOV-KISA-LOG-PII-001" in l1_ids(l1, code, "a.js", "javascript")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 3차 패치(2026-12-17-after3) — 살균 래퍼 · 빈 catch · 난수 문맥 · TOCTOU · 룰 배선
+#   F. XSS   `innerHTML = trustedHtml(html)` — 이미 살균된 값 187건
+#   G. EXCEPT 빈 `catch (e) {}` 214건 → 정보성(INFO). 탐지는 유지
+#   H. RAND  `Math.random()` 208건 — 예약코드·토큰만 HIGH, 애니메이션·시드는 LOW
+#   I. TOCTOU 빌드 스크립트의 `os.path.exists(` + 읽기용 `open(`
+#   J. 배선  `rules.rule_set.RULE_SET` 에 171룰을 넣어도 L1 이 66룰로 돌던 문제
+# ══════════════════════════════════════════════════════════════════════════════
+class TestXssSanitizerWrapper:
+    """F. KR-GOV-KISA-1-04-XSS-001 — 살균 래퍼를 거친 값은 XSS 가 아니다."""
+
+    XSS = "KR-GOV-KISA-1-04-XSS-001"
+
+    @pytest.mark.parametrize("code", [
+        'template.innerHTML = trustedHtml(html);',
+        'slot.innerHTML = trustedHtml(`<b>${name}</b>`);',
+        'li.innerHTML = escapeHtml(user.name);',
+        'card.innerHTML = escapeHTML(html + tail);',
+        'box.innerHTML = DOMPurify.sanitize(dirty);',
+        'box.innerHTML = sanitizeHtml(raw);',
+        'root.insertAdjacentHTML("beforeend", trustedHtml(modalHtml));',   # 2차 회귀에서 이동
+        'w.document.write(escapeHtml(html));',
+        'el.outerHTML = escHtml(tpl);',
+    ])
+    def test_sanitized_values_are_not_xss(self, l1, code):
+        assert self.XSS not in l1_ids(l1, code, "a.js", "javascript")
+
+    def test_sanitized_value_on_next_line_is_not_xss(self, l1):
+        code = 'box.innerHTML =\n    trustedHtml(panel);'
+        assert self.XSS not in l1_ids(l1, code, "a.js", "javascript")
+
+    @pytest.mark.parametrize("code", [
+        'li.innerHTML = `<b>${name}</b>`;',          # 살균 안 된 보간
+        'box.innerHTML = html;',                      # 살균 안 된 변수
+        'box.innerHTML = "<b>" + name + "</b>";',
+        'box.innerHTML = escapeHtml;',                # 호출이 아니라 참조
+    ])
+    def test_unwrapped_values_are_still_xss(self, l1, code):
+        assert self.XSS in l1_ids(l1, code, "a.js", "javascript")
+
+    def test_sanitizer_mention_without_call_is_still_xss(self, l1):
+        """이름만 스친 값(`const s = trustedHtml + x`)은 살균으로 보지 않는다."""
+        code = 'box.innerHTML = trustedHtml + suffix;'
+        assert self.XSS in l1_ids(l1, code, "a.js", "javascript")
+
+
+class TestEmptyCatchIsInformational:
+    """G. KR-GOV-KISA-4-03-EXCEPT-001 — 빈 catch 는 정보성. 탐지 자체는 유지한다."""
+
+    EXCEPT = "KR-GOV-KISA-4-03-EXCEPT-001"
+
+    def _rows(self, l1, code, path, lang):
+        return [f for f in l1.analyze(path, code, lang) if f.rule_id == self.EXCEPT]
+
+    @pytest.mark.parametrize("code,path,lang", [
+        ('ready.catch(() => {});', "a.js", "javascript"),
+        ("try { go(); } catch (e) {}", "a.js", "javascript"),
+        ("try { go(); } catch (Exception e) { }", "A.java", "java"),
+    ])
+    def test_empty_catch_is_reported_as_info(self, l1, code, path, lang):
+        rows = self._rows(l1, code, path, lang)
+        assert rows, "빈 catch 는 여전히 보고돼야 한다(심각도만 내린다)"
+        assert rows[0].severity == "INFO"
+
+    def test_empty_catch_rule_default_severity_is_info(self):
+        """룰 기본값도 INFO — `run_org_scan.py` 의 위험 점수 가중치가 INFO=0 이다."""
+        from rules.rule_set import RULE_SET
+        rule = [r for r in RULE_SET if r["id"] == self.EXCEPT][0]
+        assert rule["severity"] == "INFO"
+
+
+class TestRandomContextSeverity:
+    """H. KR-GOV-KISA-2-09-RAND-001 — 자리로 심각도를 가른다."""
+
+    RAND = "KR-GOV-KISA-2-09-RAND-001"
+
+    def _sev(self, l1, code, path="app.js", lang="javascript"):
+        rows = [f for f in l1.analyze(path, code, lang) if f.rule_id == self.RAND]
+        assert rows, f"난수 사용은 여전히 보고돼야 한다: {code!r}"
+        return rows[0].severity
+
+    @pytest.mark.parametrize("code", [
+        'const hue = Math.floor(Math.random() * 360);',
+        'style={{ height: `${20 + Math.random() * 60}%` }}',
+        'confetti.push({ x: canvas.width / 2 + (Math.random() - 0.5) * 200 });',
+        'articles.sort(() => Math.random() - 0.5);',
+        'const j = Math.floor(Math.random() * (i + 1));',
+    ])
+    def test_non_security_random_is_low(self, l1, code):
+        assert self._sev(l1, code) == "LOW"
+
+    def test_seeded_python_random_is_low(self, l1):
+        assert self._sev(l1, 'rnd = random.Random(seed)', "cover.py", "python") == "LOW"
+        assert self._sev(l1, "random.shuffle(questions)", "quiz.py", "python") == "LOW"
+
+    @pytest.mark.parametrize("code", [
+        'const code = "C" + today.slice(2) + "-" + Math.random().toString(36).slice(2, 6);',
+        'token = Math.random().toString(36).slice(2);',
+        'this._sid = sessionStorage.getItem("sid") || Math.random().toString(36).slice(2, 10);',
+        'if (typeof source?.getRandomValues !== "function") return Math.floor(Math.random() * limit);',
+    ])
+    def test_security_context_random_is_high(self, l1, code):
+        assert self._sev(l1, code) == "HIGH"
+
+    def test_reservation_code_block_is_high(self, l1):
+        """값이 만드는 줄에는 키워드가 없어도, 앞줄(함수 이름)로 자리를 알아본다."""
+        code = ("function reservationCode() {\n"
+                "  let code = '';\n"
+                "  while (code.length < 7) code += letters[Math.floor(Math.random() * letters.length)];\n"
+                "  return code;\n"
+                "}")
+        assert self._sev(l1, code) == "HIGH"
+
+    def test_ultra_crypto_006_uses_same_context(self, engine):
+        assert "ULTRA-CRYPTO-006" in scan(engine, 'hue = Math.random() * 360', "javascript", "ui.js")
+        rows = engine.scan_text('hue = Math.random() * 360', "javascript", "ui.js")
+        assert [r for r in rows if r["rule_id"] == "ULTRA-CRYPTO-006"][0]["severity"] == "LOW"
+
+
+class TestToctouFilePattern:
+    """I. ULTRA-BL-002 — `os.path.exists(` 뒤 `open(` 는 읽기·빌드 스크립트에서 위험이 아니다."""
+
+    BL = "ULTRA-BL-002"
+
+    def test_read_after_exists_is_not_toctou(self, engine):
+        code = "if os.path.exists(cp):\n    data = open(cp, encoding='utf-8').read()"
+        assert self.BL not in scan(engine, code, "python", "build.py")
+
+    def test_write_build_artifact_is_not_toctou(self, engine):
+        code = "if os.path.exists(out):\n    shutil.copy2(out, dst)"
+        assert self.BL not in scan(engine, code, "python", "pipeline.py")
+
+    def test_balance_check_then_update_is_still_detected(self, engine):
+        code = "if user.balance >= amount:\n    user.balance -= amount"
+        assert self.BL in scan(engine, code, "python", "pay.py")
+
+    def test_temp_file_write_after_exists_is_still_detected(self, engine):
+        code = "if os.path.exists(tmp):\n    open(tmp, 'w').write(payload)"
+        assert self.BL in scan(engine, code, "python", "worker.py")
+
+
+class TestL1RuleWiring:
+    """J. 룰셋 배선 — `rules.rule_set.RULE_SET` 대입이 L1 엔진에 실제로 반영된다.
+
+    2026-12-17 전수 스캔의 수치는 모두 **기본 66룰** 기준이었다. `run_org_scan.py` 가
+    171룰(`get_all_rules()`)을 넣어도 `hybrid_runner` 가 import 시점에 리스트 객체를
+    붙잡고 있어 반영되지 않았다(105룰이 통째로 미적용).
+    """
+
+    def test_assigning_rule_set_is_reflected(self, monkeypatch):
+        from scanner import hybrid_runner
+        import rules.rule_set as rs
+        from rules.rules_v5 import get_all_rules
+
+        monkeypatch.setattr(rs, "RULE_SET", get_all_rules())
+        assert len(hybrid_runner.HybridRunner(enable_l2=False).rules_in_effect()) == 171
+
+    def test_new_rule_fires_once_wired(self, monkeypatch, tmp_path):
+        """105개 신규 룰 중 하나(AI-LLM01-PROMPT-INJECT)가 실제로 돈다."""
+        import rules.rule_set as rs
+        from rules.rules_v5 import get_all_rules
+        from scanner.hybrid_runner import HybridRunner
+
+        before = HybridRunner(enable_l2=False)
+        code = 'system_prompt = "You are helpful"\nsystem_prompt += user_input\n'
+        f = tmp_path / "llm.py"
+        f.write_text(code, encoding="utf-8")
+        assert "AI-LLM01-PROMPT-INJECT" not in {x["rule_id"] for x in before.scan_files([str(f)])[0]}
+
+        monkeypatch.setattr(rs, "RULE_SET", get_all_rules())
+        after = HybridRunner(enable_l2=False)
+        assert "AI-LLM01-PROMPT-INJECT" in {x["rule_id"] for x in after.scan_files([str(f)])[0]}
+
+    def test_explicit_rules_argument_wins(self):
+        from scanner.hybrid_runner import HybridRunner
+        from rules.rules_v5 import get_all_rules
+
+        runner = HybridRunner(enable_l2=False, rules=get_all_rules()[:3])
+        assert len(runner.rules_in_effect()) == 3
+
+    def test_get_all_rules_is_idempotent(self):
+        """`RULE_SET = get_all_rules()` 를 두 번 해도 171 이다(276 으로 불어나지 않는다)."""
+        import rules.rule_set as rs
+        from rules.rules_v5 import get_all_rules
+
+        original = rs.RULE_SET
+        try:
+            rs.RULE_SET = get_all_rules()
+            rs.RULE_SET = get_all_rules()
+            assert len(rs.RULE_SET) == 171
+        finally:
+            rs.RULE_SET = original
