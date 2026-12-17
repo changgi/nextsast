@@ -112,11 +112,13 @@ HIGH/CRITICAL 로 올라갔다. 두 엔진이 `rules/suppression.py` 의 **같�
 | `ULTRA-KR-006` | 이중 언어 라벨(`transfer`, `Overseas transfer`)을 국외이전으로 | `send/transfer/upload×overseas` **함수 호출** 또는 리전 인자 |
 | `ULTRA-API-001` | 라우트마다 1건(파일 40개 → 40건) | 파일 단위 신호 — 제한 설정이 파일에 없을 때 첫 라우트 1건 |
 | `ULTRA-CRYPTO-001` | 같은 md5 줄이 KISA-2-01(LOW)과 Ultra(HIGH)에서 **다른 심각도** | `weak_hash_context` 훅 연결(LOW/지문, HIGH/인증) |
+| `ULTRA-WEB-007` | `[{query: '혼인'}, {query: '임명'}]` 같은 **설정 배열**을 GraphQL 배치 공격으로 | 필터 `graphql_batch` — `__typename`·`graphql`·`operationName` 흔적이 있을 때만 |
+| `ULTRA-MED-KR-001` | 화면 상태 변수 `const diagnosis = …` 를 의료정보 평문 전송으로 | 필터 `medical_transport` — 전송 호출이 줄·다음 3줄에 있을 때만 |
 
 ### 시험
 - `tests/test_suppression.py` 신규(25건) — 표시 문법·주석/docstring 판별·두 엔진 통합·**자기탐지 상한 0건**
-- `tests/test_rule_false_positives.py` 280 → **357**(N절 13개 클래스 + O절 1개 클래스, 오탐 0 + 탐지 유지 쌍)
-- 전체 **1,391 passed · 2 skipped**(1,393 수집) · `gate_selftest` 통과 · `verify_doc_sync --gate` 4/4
+- `tests/test_rule_false_positives.py` 280 → **360**(N절 13개 클래스 + O절 1개 클래스, 오탐 0 + 탐지 유지 쌍)
+- 전체 **1,394 passed · 2 skipped**(1,396 수집) · `gate_selftest` 통과 · `verify_doc_sync --gate` 4/4
 
 ## [Unreleased] — 2026-12-17 (5차) — 171룰 기준선 전환에 맞춘 심각도 조정 · CI 중복 사본 제거
 

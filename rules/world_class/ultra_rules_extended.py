@@ -247,10 +247,14 @@ EXTENDED_RULES: list[UltraRule] = [
         cwe_ids=["CWE-319"], owasp_refs=["A02:2025"],
         isms_p_ctrl="2.7.3",
         law_refs=["의료법 제21조의2", "보건의료데이터활용지침", "개인정보보호법 제23조(민감정보)"],
-        patterns=[r'diagnosis\s*=.*(?!.*encrypt|.*tls)',
-                  r'patient_data.*http://',
-                  r'medical_record.*plain.*text'],
+        patterns=[
+            # 변수 이름 `diagnosis` 만으로 판정하던 결함(2026-12-17 6차: 화면 상태 변수 오탐).
+            # 이름이 잡히면 **전송 동작**이 줄·다음 3줄에 있는지 필터가 본다.
+            r'(?:diagnosis|patient_data|medical_record)\w*\s*=',
+            r'patient_data.*http://',
+            r'medical_record.*plain.*text'],
         languages=["python","java","javascript"],
+        match_filter="medical_transport",
         description="환자 진단 정보를 암호화 없이 전송 — 의료법 및 개인정보보호법 위반",
         remediation="HTTPS 강제, TLS 1.2+ 사용, 의료 데이터는 별도 암호화 키 관리",
         cvss_base=9.1, tags=["medical","hipaa","kr-medical-law","sensitive-data"],

@@ -135,6 +135,9 @@ PART3_RULES: list[UltraRule] = [
             r'aliases.*\w+\d+:.*\w+\d+:.*\w+\d+:',
         ],
         languages=["javascript","python"],
+        # `[{query: '혼인'}, {query: '임명'}]` 같은 **설정 배열**은 GraphQL 배치가 아니다.
+        # 파일·매치에 GraphQL 흔적(__typename·graphql·operationName)이 있을 때만 본다.
+        match_filter="graphql_batch",
         description="GraphQL 배치/알리아스 공격 — 브루트포스 또는 자원 고갈",
         remediation="배치 크기 제한, 알리아스 수 제한, rate limiting 적용",
         cvss_base=7.5, exploitability="medium",

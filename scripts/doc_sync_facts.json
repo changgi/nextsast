@@ -49,7 +49,7 @@
       "id": "tests-passed",
       "project": "nextsast",
       "label": "pytest 통과 수",
-      "value": "1,391",
+      "value": "1,394",
       "as_of": "2026-12-17",
       "source": "python3 -m pytest tests -q — 1,391 passed, 2 skipped (1,393 수집). 6차: 자기탐지 정리 + 재스캔 전 규칙 결함 6종(File-002·SC-CHAN·RT-001·KR-006·GOV-006·API-001) 회귀 후",
       "stale": [
@@ -103,7 +103,9 @@
         "1,384",
         "1,384 passed",
         "1,384 통과",
-        "1,386 수집"
+        "1,386 수집",
+        "1,391",
+        "1,393 수집"
       ],
       "severity": "fail",
       "why": "1,032 통과·2 실패는 bandit 콘솔 바이너리가 PATH 에 없던 환경의 값이다. 어댑터가 `python -m bandit` 로 대체 실행하도록 고친 뒤 1,034 통과·2 스킵(선택 의존성 semgrep·safety)으로 재현된다.",
@@ -117,7 +119,7 @@
       "id": "tests-collected",
       "project": "nextsast",
       "label": "pytest 수집 수",
-      "value": "1,393",
+      "value": "1,396",
       "as_of": "2026-12-17",
       "source": "python3 -m pytest tests -q --collect-only — 1,393 tests collected",
       "stale": [

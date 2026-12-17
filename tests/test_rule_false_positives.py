@@ -1560,3 +1560,25 @@ class TestRound6RuleFixups:
         rows = [f for f in engine.scan_text("h = hashlib.md5(data).hexdigest()", "python", "a.py")
                 if f["rule_id"] == "ULTRA-CRYPTO-001"]
         assert rows and rows[0]["severity"] == "LOW"
+
+
+class TestRound6SecondPass:
+    """P. 재스캔 2차에서 남은 규칙 결함 2종."""
+
+    def test_config_array_is_not_graphql_batching(self, engine):
+        code = ("const THEMES = [\n"
+                "  { label: '가족', query: '혼인', types: ['혼서'] },\n"
+                "  { label: '임명', query: '관직', types: ['교지'] },\n"
+                "];\n")
+        assert "ULTRA-WEB-007" not in scan(engine, code, "javascript", "kakao.js")
+
+    def test_graphql_batch_is_still_reported(self, engine):
+        code = 'body = [{"query": "{ a }"}, {"query": "{ b }"}]  # __typename'
+        assert "ULTRA-WEB-007" in scan(engine, code, "python", "gql.py")
+
+    def test_diagnosis_state_variable_is_not_plaintext_medical_send(self, engine):
+        assert "ULTRA-MED-KR-001" not in scan(
+            engine, 'const diagnosis = await diagRes.json();', "javascript", "route.ts")
+        assert "ULTRA-MED-KR-001" in scan(
+            engine, 'patient_data = json.dumps(rec)\nrequests.post("http://clinic.example/upload", patient_data)',
+            "python", "clinic.py")

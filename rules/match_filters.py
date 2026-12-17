@@ -1004,5 +1004,36 @@ def rate_limit_file(line: str, match: Any, ctx: Dict) -> bool:
     return _first_in_file(ctx, r"@app\.route|router\.(?:get|post|put|delete)\s*\(|@GetMapping")
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉚ GraphQL 배치 — ULTRA-WEB-007 (설정 배열은 배치 공격이 아니다)
+# ══════════════════════════════════════════════════════════════════════════════
+_GRAPHQL_TRACE = re.compile(r"__typename|\bgraphql\b|operationName|\bmutation\s*[({]|\bquery\s+\w+\s*\(", re.I)
+
+
+@register("graphql_batch")
+def graphql_batch(line: str, match: Any, ctx: Dict) -> bool:
+    """`[{query: '혼인'}, {query: '임명'}]` 같은 설정 배열을 배치 공격으로 세지 않는다."""
+    text = (match.group(0) if hasattr(match, "group") else "") or ""
+    blob = text + "\n" + "\n".join(_file_lines(ctx)[:80])
+    return bool(_GRAPHQL_TRACE.search(blob))
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉛ 의료정보 전송 — ULTRA-MED-KR-001 (이름만으로 판정하지 않는다)
+# ══════════════════════════════════════════════════════════════════════════════
+_TRANSPORT_CALL = re.compile(
+    r"requests\.(?:post|put|patch)|\bsession\.(?:post|put)|\.send\s*\(|fetch\s*\(|"
+    r"axios|urlopen|http\.request|http://|https://",
+    re.I,
+)
+
+
+@register("medical_transport")
+def medical_transport(line: str, match: Any, ctx: Dict) -> bool:
+    """`diagnosis =` 는 **전송 동작**이 줄·다음 3줄에 있을 때만 평문 전송이다."""
+    window = [line] + _next_lines(ctx, 3)
+    return any(_TRANSPORT_CALL.search(w) for w in window)
+
+
 def summary() -> Dict[str, List[str]]:
     return {"filters": sorted(FILTERS)}
