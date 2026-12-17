@@ -118,8 +118,7 @@ RULE_SET: List[Dict] = [
                 r'open\s*\(\s*(?:os\.path\.join\s*\(|).*(?:request\.|params\.|args\.|form\.)',
                 r'send_file\s*\(\s*\w*(?:path|file|name|filename)',
                 r'os\.path\.join\s*\(.*request\.',
-            ],
-            "javascript": [
+            ],            "javascript": [
                 r'fs\.(?:readFile|writeFile|readFileSync|writeFileSync)\s*\(\s*(?:req\.|path\.join.*req\.)',
                 r'path\.join\s*\(.*req\.(?:body|query|params)',
                 r'res\.sendFile\s*\(\s*req\.',
@@ -134,6 +133,9 @@ RULE_SET: List[Dict] = [
                 r'fopen\s*\(\s*\$_(?:GET|POST|REQUEST)',
             ],
         },
+        # `open(args.json)` 같은 CLI 인수·설정 파일 경로는 경로 조작이 아니다.
+        # HTTP 입력(request.args·req.query·$_GET …)이 경로에 닿을 때만 잡는다.
+        "match_filter": "user_path",
         "taint_sources": ["request", "query", "params", "body", "GET", "POST"],
         "taint_sinks":   ["open", "File", "readFile", "include", "require", "fopen"],
     },
@@ -165,6 +167,9 @@ RULE_SET: List[Dict] = [
             "php":        [r'echo\s+\$_(?:GET|POST|REQUEST|COOKIE)', r'print\s+\$_(?:GET|POST|REQUEST)'],
             "java":       [r'response\.getWriter\(\)\.print(?:ln)?\s*\(\s*request\.', r'out\.print(?:ln)?\s*\(\s*request\.'],
         },
+        # 빈 문자열 초기화(`innerHTML = ""`)·정적 상수 리터럴은 XSS 가 아니다.
+        # 변수·표현식·템플릿 보간·문자열 결합은 그대로 잡는다.
+        "match_filter": "html_output",
         "taint_sources": ["request", "query", "GET", "POST", "user_input"],
         "taint_sinks":   ["innerHTML", "write", "print", "echo", "Markup", "mark_safe"],
     },
@@ -311,6 +316,8 @@ RULE_SET: List[Dict] = [
                 r'(?i)bearer\s+[A-Za-z0-9\-._~+/]{20,}=',  # Bearer token
             ],
         },
+        # 값이 `$VERCEL_TOKEN`·`os.environ[...]`·`${{ secrets.X }}` 참조면 하드코딩이 아니다.
+        "match_filter": "literal_secret",
     },
 
     {
@@ -545,7 +552,7 @@ RULE_SET: List[Dict] = [
         },
         "patterns": {
             "python":     [r'#\s*TODO.*(?:security|password|key|token)', r'\bpdb\.set_trace\s*\(\s*\)', r'breakpoint\s*\(\s*\)'],
-            "javascript": [r'console\.(?:log|debug|warn|error)\s*\(.*(?:password|token|secret|key)', r'debugger\s*;'],
+            "javascript": [r'console\.(?:log|debug|warn|error)\s*\(.*(?:password|token|secret|\bkey\b)', r'debugger\s*;'],
             "java":       [r'System\.out\.print(?:ln)?\s*\(.*(?:password|token|secret)', r'//\s*TODO.*security'],
             "php":        [r'var_dump\s*\(\s*\$_(?:GET|POST|SESSION|SERVER)', r'phpinfo\s*\(\s*\)'],
         },
@@ -704,8 +711,8 @@ RULE_SET: List[Dict] = [
             "references": ["https://cwe.mitre.org/data/definitions/532.html"],
         },
         "patterns": {
-            "python":     [r'(?:logging|logger|log)\.(?:info|debug|warning|error|critical)\s*\(.*(?:password|token|secret|key)', r'print\s*\(.*(?:password|token|secret)'],
-            "javascript": [r'console\.(?:log|debug|info|warn)\s*\(.*(?:password|token|secret|key)', r'logger\.(?:info|debug)\s*\(.*(?:password|token)'],
+            "python":     [r'(?:logging|logger|log)\.(?:info|debug|warning|error|critical)\s*\(.*(?:password|token|secret|\bkey\b)', r'print\s*\(.*(?:password|token|secret)'],
+            "javascript": [r'console\.(?:log|debug|info|warn)\s*\(.*(?:password|token|secret|\bkey\b)', r'logger\.(?:info|debug)\s*\(.*(?:password|token)'],
             "java":       [r'(?:log(?:ger)?|System\.out)\.(?:info|debug|error|println)\s*\(.*(?:password|passwd|token|secret)'],
         },
     },

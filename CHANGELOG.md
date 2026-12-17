@@ -6,6 +6,51 @@
 
 ---
 
+## [Unreleased] — 2026-12-17 (2차) — 재스캔에 남은 오탐 정리 + 룰 문맥 필터
+
+1차 패치 뒤 재스캔(13,753건)에서 "다음 회차 대상"으로 남긴 항목을 처리했다. 이번 결함은
+정규식이 아니라 **문맥**에 있었다 — 그래서 엔진에 룰별 문맥 필터(`match_filter`)를 넣었다.
+
+### 추가 — 룰 문맥 필터 (`rules/match_filters.py`)
+- L1(`rule_set`)·Ultra(`world_class`) 두 엔진이 같은 필터를 쓴다. 룰에 필터 이름을 달면
+  정규식이 맞은 줄·매치를 필터가 마지막으로 검사하고, 오탐이면 그 매칭을 버린다.
+- 엔진: `L1Engine` 은 `match_filter` · `skip_test_paths`(테스트 경로 제외)를, `UltraRulesEngine`
+  은 `match_filter` 를 지원한다. Ultra finding 에 **`line_content`(줄 전문, 1,000자 상한)를 보존**.
+
+### 수정 — 룰
+- **`KR-GOV-KISA-1-04-XSS-001`** (3,236건) — `innerHTML = ""` 초기화·정적 상수 리터럴을 XSS 로
+  보지 않는다. 변수·표현식·템플릿 보간(`${}`)·문자열 결합은 그대로 잡는다. 값이 다음 줄에 있는
+  경우(`$(id).innerHTML =` + `"";`)도 함께 본다.
+- **`ULTRA-TLS-002`** (1,884건) — IIIF `@context`·rightsstatements·CC 라이선스 같은 이름공간·
+  메타데이터 URL 을 평문 통신으로 보지 않는다. `listen(` 하나로 평문 서버를 판정하던 패턴을
+  `http.createServer(` 로 바꾼다(리버스 프록시 뒤 앱까지 잡히던 36건).
+- **`ULTRA-SQLI-002`** (59건) — `time.sleep(1)`·`Benchmark(` 는 SQL 문맥이 없으므로 Blind SQLi 가
+  아니다. `WAITFOR DELAY`·SQL 문자열 안의 `SLEEP`/`pg_sleep`/`BENCHMARK` 는 그대로 잡는다.
+- **`ULTRA-PII-KR-001`** (52건) — 13자리 숫자의 생년월일(월 01~12·일 01~31)·뒷자리 첫 수(1~8)
+  형식을 검증한다. `2100000273138`(월 00) 같은 문서번호·바코드를 걸러낸다.
+- **`ULTRA-PII-KR-004`** (76건) — 구분자를 하이픈·공백으로 제한. `010000,3851` 같은 쉼표 숫자열 제외.
+- **`KR-GOV-KISA-4-03-ASSERT`** (6,327건) — 테스트 경로(`tests/`·`test_*.py`·`*.spec.*`·`__tests__/`)의
+  `assert` 는 정상 코드이므로 건너뛴다. 프로덕션 경로의 assert 는 그대로 보고한다.
+- **`KR-GOV-KISA-1-03-PATH-001`** (107건) — `open(args.json)` 같은 CLI 인수 경로를 경로 조작으로 보지
+  않는다. HTTP 입력(`request.args`·`req.query`·`$_GET` …)이 경로에 닿을 때만 잡는다.
+- **`KR-GOV-KISA-2-05-PLAINTEXT-001`** (95건) — `--token="$VERCEL_TOKEN"` 같은 환경변수·CI 시크릿
+  참조는 하드코딩이 아니다.
+- **`KR-GOV-KISA-LOG-PII-001`·`6-01-DEBUG-001`** (97·72건) — `key` 부분 문자열(`keys.length`·
+  `keywords`)이 민감정보로 잡히지 않게 `\bkey\b` 단어 경계로 좁혔다.
+
+### 추가 — 스캔 파이프라인 (`deliverables/security-scans/run_org_scan.py`)
+- `--exclude-data-dirs` / `--exclude-test-paths` (둘 다 **기본 off**). 데이터 덤프·시험 데이터를
+  스캔에서 빼는 것은 정책 결정이므로 기본값을 바꾸지 않고, 켠 결과를 같은 코퍼스로 재서 제안한다.
+  실행 스냅샷에 `file_policy` 로 무엇을 켰는지 남긴다.
+
+### 시험
+- `tests/test_rule_false_positives.py` 63 → **129건**. 새 결함마다 (오탐 0건 / 실제 취약 탐지 유지) 쌍.
+
+### 수치
+- pytest **1,163 passed · 2 skipped** (1,165 수집) · Ultra 룰 **154** · CI 초록.
+
+---
+
 ## [Unreleased] — 2026-12-17 — 전수 스캔에서 드러난 오탐 5대 결함 수정
 
 `changgi` 저장소 239개 전수 스캔(22,562건)에서 실제 파일·줄을 열어 확인한 오탐 원인을 고쳤다.

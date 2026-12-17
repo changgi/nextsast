@@ -272,3 +272,201 @@ class TestAdditionalFalsePositives:
     def test_tls002_still_detects_plaintext_endpoint(self, engine):
         code = 'r = requests.get("http://api.example.com/v1/users")'
         assert "ULTRA-TLS-002" in scan(engine, code, "python", "api.py")
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# 2차 패치(2026-12-17-after2) — 1차 패치 뒤 재스캔에 남은 오탐
+#   A. XSS   `innerHTML = ""`(초기화)·정적 상수 리터럴
+#   B. TLS   IIIF `@context`·CC 라이선스 URL, `listen(` 만으로 평문 서버 판정
+#   C. SQLi  `time.sleep(1)`·`Benchmark(` — SQL 문맥 없음
+#   D. PII   문서번호(월 00)·쉼표 숫자열
+#   E. 경로  `open(args.json)`(argparse) · 테스트의 assert · env 참조 값
+# 각 결함은 (오탐 0건 + 실제 탐지 유지)을 쌍으로 고정한다. 엔진은 L1(rule_set)과
+# Ultra 를 둘 다 쓴다 — XSS·경로·로그는 L1, TLS·SQLi·PII 는 Ultra 룰이다.
+# ══════════════════════════════════════════════════════════════════════════════
+@pytest.fixture(scope="module")
+def l1():
+    from scanner.hybrid_runner import L1Engine
+    return L1Engine()
+
+
+def l1_ids(l1, code, filepath="app.py", language="python"):
+    return {f.rule_id for f in l1.analyze(filepath, code, language)}
+
+
+class TestXssEmptyInitAndStaticLiteral:
+    """A. KR-GOV-KISA-1-04-XSS-001 — 3,236건의 60%가 `innerHTML = \"\"` 초기화였다."""
+
+    XSS = "KR-GOV-KISA-1-04-XSS-001"
+
+    @pytest.mark.parametrize("code", [
+        '$("#ident-table tbody").innerHTML = "";',
+        "box.innerHTML = '';",
+        'box.innerHTML =""',
+        'row.outerHTML = "";',
+        'box.innerHTML = ` `;',
+        'box.innerHTML = "<p>고정 안내문</p>";',
+        'box.innerHTML = `<p>고정 안내문</p>`;',
+        'li.innerHTML = "<span class=\\"badge\\"></span>";',
+    ])
+    def test_initialization_and_static_literals_are_not_xss(self, l1, code):
+        assert self.XSS not in l1_ids(l1, code, "a.js", "javascript")
+
+    def test_empty_value_on_next_line_is_not_xss(self, l1):
+        code = 'for (const id of ids) $(id).innerHTML =\n    "";'
+        assert self.XSS not in l1_ids(l1, code, "a.js", "javascript")
+
+    def test_template_literal_initialization_is_not_xss(self, l1):
+        code = 'box.innerHTML = ``;'
+        assert self.XSS not in l1_ids(l1, code, "a.js", "javascript")
+
+    @pytest.mark.parametrize("code", [
+        'el.innerHTML = t;',                                   # 변수
+        'box.innerHTML = rows.map(r => `<tr>${r}</tr>`).join("");',   # 표현식
+        'li.innerHTML = `<b>${esc(name)}</b>`;',                # 템플릿 보간
+        "box.innerHTML = '<b>' + name + '</b>';",               # 문자열 결합
+        'w.document.write(htmlDoc(d));',                        # 함수 결과
+        'w.document.write("<!DOCTYPE html>" + body);',           # 결합
+        'root.insertAdjacentHTML("beforeend", trustedHtml(modalHtml));',
+    ])
+    def test_dynamic_values_are_still_xss(self, l1, code):
+        assert self.XSS in l1_ids(l1, code, "a.js", "javascript")
+
+    def test_dynamic_value_on_next_line_is_still_xss(self, l1):
+        code = 'box.innerHTML =\n    "<p>" + user.name + "</p>";'
+        assert self.XSS in l1_ids(l1, code, "a.js", "javascript")
+
+    def test_python_mark_safe_is_still_reported(self, l1):
+        code = 'from markupsafe import Markup\nout = Markup(user_html)'
+        assert self.XSS in l1_ids(l1, code, "views.py", "python")
+
+
+class TestTlsPlaintextMetadata:
+    """B. ULTRA-TLS-002 — 잔여 1,884건 중 1,600여 건이 이름공간·라이선스·기록 데이터 URL."""
+
+    @pytest.mark.parametrize("code,lang", [
+        ('{"@context": "http://iiif.io/api/presentation/3/context.json"}', "json"),
+        ('{"rights": "http://rightsstatements.org/vocab/InC/1.0/"}', "json"),
+        ('"license": "http://creativecommons.org/licenses/by/4.0/"', "json"),
+        ('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">', "xml"),
+        ('app.listen(3000);', "javascript"),
+        ('server.listen(port, () => {});', "javascript"),
+    ])
+    def test_namespace_and_license_urls_are_not_plaintext(self, engine, code, lang):
+        assert "ULTRA-TLS-002" not in scan(engine, code, lang, "m.json")
+
+    @pytest.mark.parametrize("code,lang", [
+        ('r = requests.get("http://api.example.com/v1/users")', "python"),
+        ('endpoint = "http://legacy.internal:8080/api"', "python"),
+        ('fetch("http://10.0.0.5:8000/collect")', "javascript"),
+        ('http.createServer((req, res) => res.end("ok"));', "javascript"),
+        ('app.run(host="0.0.0.0", ssl_context=None)', "python"),
+    ])
+    def test_plaintext_endpoints_are_still_detected(self, engine, code, lang):
+        assert "ULTRA-TLS-002" in scan(engine, code, lang, "api.py")
+
+
+class TestSqliTimeDelayContext:
+    """C. ULTRA-SQLI-002 — `sleep(200)`·`Benchmark(` 는 SQL 문맥 없이 잡혔다."""
+
+    @pytest.mark.parametrize("code,lang", [
+        ("time.sleep(1)", "python"),
+        ("await sleep(200);", "javascript"),
+        ("const b = new Benchmark();", "javascript"),
+        ("benchmark (label)", "javascript"),
+        ("sleep(30)", "python"),
+    ])
+    def test_plain_sleep_and_benchmark_are_not_sqli(self, engine, code, lang):
+        assert "ULTRA-SQLI-002" not in scan(engine, code, lang, "a.py")
+
+    @pytest.mark.parametrize("code,lang", [
+        ('q = "SELECT * FROM users WHERE id=1 AND SLEEP(5)"', "python"),
+        ("SQL = 'SELECT 1 WHERE 1=1 AND pg_sleep(5)'", "python"),
+        ('db.execute("WAITFOR DELAY \'0:0:5\'")', "python"),
+        ("SELECT * FROM t WHERE id=1 OR BENCHMARK(1000000,MD5('a'))", "python"),
+    ])
+    def test_time_based_sqli_is_still_detected(self, engine, code, lang):
+        assert "ULTRA-SQLI-002" in scan(engine, code, lang, "q.sql")
+
+
+class TestKrPiiFormat:
+    """D. PII — 13자리 문서번호(월 00)와 쉼표 숫자열."""
+
+    @pytest.mark.parametrize("code", [
+        'barcode = "2100000273138"',      # 월 00
+        '"2000000095767"',                # 월 00
+        'x = "3013232232323"',            # 월 13
+        'cost = "010000,3851"',           # PII-004 쉼표
+    ])
+    def test_malformed_numbers_are_not_pii(self, engine, code):
+        found = scan(engine, code, "python", "a.py")
+        assert "ULTRA-PII-KR-001" not in found and "ULTRA-PII-KR-004" not in found
+
+    @pytest.mark.parametrize("code", [
+        'jumin = "900101-1234567"',
+        'x = "9001011234567"',
+        '주민등록번호 = "800101-2345678"',
+    ])
+    def test_valid_rrn_is_still_detected(self, engine, code):
+        assert "ULTRA-PII-KR-001" in scan(engine, code, "python", "a.py")
+
+    @pytest.mark.parametrize("code", [
+        'tel = "010-8311-8004"',
+        'tel = "(010) 1234-5678"',
+        'tel = "011-222-3333"',
+        'phone = "01012345678"',
+    ])
+    def test_real_mobile_numbers_are_still_detected(self, engine, code):
+        assert "ULTRA-PII-KR-004" in scan(engine, code, "python", "a.py")
+
+    def test_ultra_findings_keep_full_line_content(self, engine):
+        """line_content 미보존 — Ultra findings 도 줄 전문을 남긴다(1차 검토 비용)."""
+        code = 'bank = 1\naccount_number = "110-1234-5678-90"  # 계좌 예시\n'
+        rows = [f for f in engine.scan_text(code, "python", "bank.py")
+                if f["rule_id"] == "ULTRA-PII-KR-005"]
+        assert rows and "account_number" in rows[0]["line_content"]
+        assert rows[0]["line_content"].strip() == 'account_number = "110-1234-5678-90"  # 계좌 예시'
+
+
+class TestPathAndContextFilters:
+    """E. 경로·문맥 — argparse 경로, 테스트의 assert, 환경변수 참조."""
+
+    def test_argparse_path_is_not_traversal(self, l1):
+        code = 'with open(args.json, "w", encoding="utf-8") as fh:\n    pass'
+        assert "KR-GOV-KISA-1-03-PATH-001" not in l1_ids(l1, code, "gen.py")
+
+    def test_request_path_is_traversal(self, l1):
+        code = 'open(request.args["file"])'
+        assert "KR-GOV-KISA-1-03-PATH-001" in l1_ids(l1, code, "views.py")
+
+    def test_js_express_query_is_traversal(self, l1):
+        code = 'res.sendFile(req.query.name)'
+        assert "KR-GOV-KISA-1-03-PATH-001" in l1_ids(l1, code, "server.js", "javascript")
+
+    @pytest.mark.parametrize("path", [
+        "tests/test_core.py", "pkg/test_core.py", "a/test_x.py", "__tests__/a.py",
+        "tests/e2e/test_flow.py",
+    ])
+    def test_assert_in_tests_is_not_reported(self, l1, path):
+        code = 'assert safe(x) == "y", "실패"\nassert a in t'
+        assert "KR-GOV-KISA-4-03-ASSERT" not in l1_ids(l1, code, path)
+
+    @pytest.mark.parametrize("path", ["app.py", "scripts/run.py", "tools/build.py"])
+    def test_assert_in_production_is_still_reported(self, l1, path):
+        assert "KR-GOV-KISA-4-03-ASSERT" in l1_ids(l1, "assert user.is_admin\n", path)
+
+    def test_env_reference_is_not_hardcoded_secret(self, l1):
+        code = 'run: vercel pull --yes --token="$VERCEL_TOKEN"'
+        assert "KR-GOV-KISA-2-05-PLAINTEXT-001" not in l1_ids(l1, code, "ci.yml", "iac")
+
+    def test_literal_password_is_still_reported(self, l1):
+        code = 'password = "hunter2hunter2"'
+        assert "KR-GOV-KISA-2-05-PLAINTEXT-001" in l1_ids(l1, code, "app.py")
+
+    def test_object_keys_in_log_is_not_pii_log(self, l1):
+        code = 'console.log(`문서 ${Object.keys(cite).length}건`);'
+        assert "KR-GOV-KISA-LOG-PII-001" not in l1_ids(l1, code, "a.js", "javascript")
+
+    def test_token_in_log_is_still_reported(self, l1):
+        code = 'console.log("user token", token)'
+        assert "KR-GOV-KISA-LOG-PII-001" in l1_ids(l1, code, "a.js", "javascript")

@@ -26,8 +26,10 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Tuple, Any
+from typing import Dict, List
 from enum import Enum
+
+from rules import match_filters
 
 
 class Severity(str, Enum):
@@ -97,6 +99,9 @@ class UltraRule:
     cvss_base:    float = 0.0
     exploitability: str = "medium"  # low/medium/high/very_high
     false_positive_rate: str = "low"
+    # 매칭 후 문맥 필터 이름(rules/match_filters.py). 정규식만으로는 알 수 없는
+    # 오탐(빈 문자열 초기화·이름공간 URL·형식 미달 주민번호 …)을 걷어낸다.
+    match_filter: str = ""
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -145,6 +150,8 @@ ULTRA_RULES: List[UltraRule] = [
         remediation="입력 검증 + Prepared Statement 사용",
         cvss_base=9.1, exploitability="high",
         tags=["sqli","blind","time-based"],
+        # `time.sleep(1)`·`benchmark(` 함수 이름만으로는 SQLi 가 아니다 — SQL 문맥을 본다.
+        match_filter="sql_time_delay",
     ),
     UltraRule(
         id="ULTRA-SQLI-003", name="NoSQL Injection — MongoDB",
@@ -627,6 +634,9 @@ ULTRA_RULES: List[UltraRule] = [
         remediation="주민번호 수집 금지(원칙), 불가피한 경우 암호화 후 저장, 마스킹 출력",
         cvss_base=10.0, exploitability="very_high",
         tags=["pii","resident-number","kr-law","개인정보보호법","고유식별정보"],
+        # 생년월일(월 01~12·일 01~31)·뒷자리 첫 수 1~8 형식을 통과한 경우만 본다.
+        # `2100000273138`(월 00) 같은 문서번호·바코드를 걸러낸다.
+        match_filter="kr_rrn",
     ),
     UltraRule(
         id="ULTRA-PII-KR-002", name="여권번호 탐지",
@@ -669,7 +679,7 @@ ULTRA_RULES: List[UltraRule] = [
         isms_p_ctrl="2.9.1",
         law_refs=["개인정보보호법 제16조(개인정보 수집 제한)"],
         patterns=[
-            r'01[016789][^0-9]?[0-9]{3,4}[^0-9]?[0-9]{4}',
+            r'\b\(?01[016789]\)?[-\s]?[0-9]{3,4}[-\s]?[0-9]{4}\b',
             r'phone\s*=\s*["\']01[016789][0-9]+',
             r'phone_number.*SELECT.*FROM.*users',
         ],
@@ -678,6 +688,8 @@ ULTRA_RULES: List[UltraRule] = [
         remediation="수집 목적 명시, 암호화 저장, 최소 수집 원칙",
         cvss_base=6.5, exploitability="medium",
         tags=["pii","phone","kr-law","개인정보"],
+        # 구분자는 하이픈·공백만 — `010000,3851` 같은 숫자열은 전화번호가 아니다.
+        match_filter="kr_mobile",
     ),
     UltraRule(
         id="ULTRA-PII-KR-005", name="계좌번호 탐지",
@@ -1363,11 +1375,23 @@ class UltraRulesEngine:
         for rule in rules:
             if rule.id in seen_rules:
                 continue
+            filter_name = getattr(rule, "match_filter", "") or ""
             for i, pattern in enumerate(rule.patterns):
                 try:
                     for m in re.finditer(pattern, text, re.IGNORECASE | re.MULTILINE):
                         line_no = text[:m.start()].count("\n") + 1
+                        line_start = text.rfind("\n", 0, m.start()) + 1
+                        line_end = text.find("\n", m.start())
+                        if line_end == -1:
+                            line_end = len(text)
+                        line = text[line_start:line_end]
                         snippet = text[max(0,m.start()-40):m.end()+40].strip()
+                        # 문맥 필터 — 정규식이 맞아도 '오탐'이면 다음 매칭으로 넘어간다.
+                        if filter_name and not match_filters.check(
+                                [filter_name], line, m,
+                                {"text": text, "pos": m.start(), "line": line_no,
+                                 "language": language, "filepath": filepath}):
+                            continue
                         findings.append({
                             "tool":            "ultra-rules",
                             "rule_id":         rule.id,
@@ -1380,6 +1404,7 @@ class UltraRulesEngine:
                             "law_refs":        rule.law_refs,
                             "filepath":        filepath,
                             "line":            line_no,
+                            "line_content":    line.strip()[:1000],
                             "message":         rule.description,
                             "remediation":     rule.remediation,
                             "code_snippet":    snippet,

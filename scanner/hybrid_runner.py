@@ -23,6 +23,19 @@ from dataclasses import dataclass, field
 from collections import defaultdict
 
 from rules.rule_set import RULE_SET
+from rules import match_filters
+
+
+# 테스트·시험 코드 경로. 프로덕션 결함을 보는 룰(예: assert 남용)은 여기를 건너뛴다.
+TEST_PATH_RE = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|specs?|e2e|testing|fixtures?)(?:/|$)"
+    r"|(?:^|/)(?:test_[^/]*|[^/]*_test\.py|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$",
+    re.I,
+)
+
+
+def is_test_path(filepath: str) -> bool:
+    return bool(TEST_PATH_RE.search(filepath.replace("\\", "/")))
 
 
 EXT_LANG = {
@@ -157,6 +170,7 @@ class L1Engine:
     def analyze(self, filepath: str, content: str, language: str) -> List[Finding]:
         findings = []
         lines = content.splitlines()
+        in_tests = is_test_path(filepath)
 
         for rule in RULE_SET:
             tier = rule.get("engine_tier", "L1")
@@ -165,6 +179,11 @@ class L1Engine:
 
             langs = rule.get("languages", [])
             if "all" not in langs and language not in langs:
+                continue
+
+            # 룰이 `skip_test_paths` 를 선언하면 테스트·시험 코드는 대상이 아니다
+            # (예: KR-GOV-KISA-4-03-ASSERT — 테스트의 assert 는 정상 코드다).
+            if in_tests and rule.get("skip_test_paths"):
                 continue
 
             patterns = rule.get("patterns", {})
@@ -176,6 +195,7 @@ class L1Engine:
             if not applicable:
                 continue
 
+            filters = match_filters.names_for(rule)
             seen = set()
             for pat in applicable:
                 try:
@@ -185,7 +205,14 @@ class L1Engine:
                 for i, line in enumerate(lines, 1):
                     if i in seen or _is_comment(line, language):
                         continue
-                    if compiled.search(line):
+                    m = compiled.search(line)
+                    if m:
+                        # 정규식이 맞아도 문맥 필터가 '오탐'이라고 하면 버린다.
+                        if filters and not match_filters.check(
+                                filters, line, m,
+                                {"lines": lines, "idx": i - 1, "language": language,
+                                 "filepath": filepath}):
+                            continue
                         meta = rule.get("metadata", {})
                         fid = _make_finding_id(filepath, i, rule["id"])
                         findings.append(Finding(
@@ -211,8 +238,8 @@ class L1Engine:
                         ))
                         seen.add(i)
 
-        # Python AST 보강 분석
-        if language == "python":
+        # Python AST 보강 분석 (assert 남용 — 테스트 코드는 정상 사용이므로 건너뛴다)
+        if language == "python" and not in_tests:
             findings.extend(self._python_ast(filepath, content, lines))
 
         return findings

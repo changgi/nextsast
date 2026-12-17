@@ -392,11 +392,16 @@ EXTENDED_RULES: list[UltraRule] = [
         law_refs=["개인정보보호법 제29조(안전조치의무)", "전자금융거래법"],
         patterns=[r'http://(?!localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|www\.w3\.org|w3\.org|www\.sitemaps\.org|sitemaps\.org|schemas\.|purl\.org|json-schema\.org|ns\.adobe\.com)',
                   r'app\.run\s*\([^)]*ssl_context\s*=\s*None',
-                  r'listen\s*\(\s*(?!.*https)'],
+                  # Node 의 명시적 http 모듈 서버만 본다. `listen(` 만으로는
+                  # TLS 종단·리버스 프록시 뒤 애플리케이션까지 잡혔다(오탐 36건).
+                  r'http\.createServer\s*\('],
         languages=["python","javascript","java","go","json","yaml"],
         description="HTTP 평문 통신 — 개인정보, 인증 토큰 스니핑 가능",
         remediation="HTTPS 강제 사용, HSTS 적용, HTTP→HTTPS 리디렉션",
         cvss_base=7.5, tags=["http","plaintext","encryption","kr-law"],
+        # `http://iiif.io/...`(IIIF @context) · rightsstatements.org · CC 라이선스 같은
+        # 이름공간·메타데이터 URL 은 통신 대상이 아니다 — 줄 문맥을 보고 걸러낸다.
+        match_filter="http_endpoint",
     ),
 
     # ══ 인프라 보안 (10 rules) ═════════════════════════════════════════
