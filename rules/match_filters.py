@@ -982,5 +982,27 @@ def ws_origin(line: str, match: Any, ctx: Dict) -> bool:
     return not any(_WS_ORIGIN_CHECK.search(ln) for ln in window)
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉙ 요청 제한 — ULTRA-API-001 (라우트마다가 아니라 파일 단위 신호)
+# ══════════════════════════════════════════════════════════════════════════════
+_RATE_LIMIT = re.compile(
+    r"rate[_-]?limit|ratelimit|RateLimiter|slowapi|limiter|throttl|express-rate-limit|"
+    r"@limit|Bucket4j|tooManyRequests",
+    re.I,
+)
+
+
+@register("rate_limit_file")
+def rate_limit_file(line: str, match: Any, ctx: Dict) -> bool:
+    """파일에 제한 설정이 어디에도 없을 때만, **첫 라우트 줄에서 1건**.
+
+    라우트가 40개면 40건이 나오던 자리다(2026-12-17 6차 전수: ULTRA-API-001 9건 → 몇 건).
+    """
+    lines = _file_lines(ctx)
+    if lines and any(_RATE_LIMIT.search(ln) for ln in lines):
+        return False
+    return _first_in_file(ctx, r"@app\.route|router\.(?:get|post|put|delete)\s*\(|@GetMapping")
+
+
 def summary() -> Dict[str, List[str]]:
     return {"filters": sorted(FILTERS)}

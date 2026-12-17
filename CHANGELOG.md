@@ -99,10 +99,24 @@ HIGH/CRITICAL 로 올라갔다. 두 엔진이 `rules/suppression.py` 의 **같�
 | LOW | 28 | 0 |
 | INFO | 1 | 0 |
 
+### 추가 — 전수 재스캔에서 드러난 규칙 결함 6종 (O절)
+
+자기탐지가 0이 된 도구로 239저장소를 다시 재 본 뒤, 남은 미분류의 큰 몫에서 같은 종류의 결함을 더 고쳤다.
+
+| 룰 | 결함 | 고친 방식 |
+|---|---|---|
+| `ULTRA-FILE-002` | `open\s*\(` 가 `urlopen(`·`Open(true)` 의 부분 문자열에 적중 | `(?<![\w.])open\(` + 입력 출처(HTTP) 필터 `user_path` |
+| `ULTRA-SC-CHAN-001` | `password == ` 가 JS `===`(동등 연산자)에 적중 | `==(?!=[\s])` — `===` 제외 |
+| `ULTRA-RT-001` | `os.environ["RANKING_FORCE_ART"] = "1"` 같은 **설정**을 시크릿 노출로 | 변수 이름이 KEY/TOKEN/SECRET/… 이고 값이 8자 이상일 때만 |
+| `ULTRA-GOV-006` | `register.*user` 가 영어 산문(“the pasted register is read …”)에 적중 | `INSERT INTO …`·`save_user(`·`register_user(` 만 |
+| `ULTRA-KR-006` | 이중 언어 라벨(`transfer`, `Overseas transfer`)을 국외이전으로 | `send/transfer/upload×overseas` **함수 호출** 또는 리전 인자 |
+| `ULTRA-API-001` | 라우트마다 1건(파일 40개 → 40건) | 파일 단위 신호 — 제한 설정이 파일에 없을 때 첫 라우트 1건 |
+| `ULTRA-CRYPTO-001` | 같은 md5 줄이 KISA-2-01(LOW)과 Ultra(HIGH)에서 **다른 심각도** | `weak_hash_context` 훅 연결(LOW/지문, HIGH/인증) |
+
 ### 시험
 - `tests/test_suppression.py` 신규(25건) — 표시 문법·주석/docstring 판별·두 엔진 통합·**자기탐지 상한 0건**
-- `tests/test_rule_false_positives.py` 280 → **350**(N절 13개 클래스, 오탐 0 + 탐지 유지 쌍)
-- 전체 **1,384 passed · 2 skipped**(1,386 수집) · `gate_selftest` 통과 · `verify_doc_sync --gate` 4/4
+- `tests/test_rule_false_positives.py` 280 → **357**(N절 13개 클래스 + O절 1개 클래스, 오탐 0 + 탐지 유지 쌍)
+- 전체 **1,391 passed · 2 skipped**(1,393 수집) · `gate_selftest` 통과 · `verify_doc_sync --gate` 4/4
 
 ## [Unreleased] — 2026-12-17 (5차) — 171룰 기준선 전환에 맞춘 심각도 조정 · CI 중복 사본 제거
 

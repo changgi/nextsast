@@ -491,9 +491,11 @@ PART3_RULES: list[UltraRule] = [
         isms_p_ctrl="2.9.1",
         law_refs=["개인정보보호법 제15조(수집·이용)", "개인정보보호법 제22조(동의 방법)"],
         patterns=[
-            r'INSERT.*(?:users|members|citizens)(?!.*consent|.*agree|.*동의)',
-            r'save_user\s*\((?!.*consent)',
-            r'register.*user(?!.*privacy_agree|.*terms_agree)',
+            # `register.*user` 가 영어 산문("the pasted register is read …")에 걸렸다.
+            # 수집 **코드**(INSERT·저장 함수)만 본다(2026-12-17 6차).
+            r'INSERT\s+INTO\s+(?:users|members|citizens)(?![^;\n]*(?:consent|agree|동의))',
+            r'save_user\s*\((?![^)\n]*(?:consent|agree))',
+            r'register_user\s*\((?![^)\n]*(?:privacy_agree|terms_agree|consent))',
         ],
         languages=["python","java","javascript","php"],
         description="개인정보 수집 시 동의 여부 미확인 — 개인정보보호법 제15조 위반",
@@ -601,9 +603,10 @@ PART3_RULES: list[UltraRule] = [
         cwe_ids=["CWE-526"], owasp_refs=["A07:2025"],
         isms_p_ctrl="2.10.3", law_refs=[],
         patterns=[
-            r'os\.environ\s*\[.*\]\s*=\s*["\'][^"\']+["\']',
-            r'process\.env\.\w+\s*=\s*["\'][^"\']+["\']',
-            r'os\.putenv\s*\([^)]*["\'][^"\']{8,}["\']',
+            # 이름이 비밀스러운 변수에만 — `os.environ["RANKING_FORCE_ART"] = "1"` 은 설정이다.
+            r'os\.environ\s*\[\s*["\']\w*(?:KEY|TOKEN|SECRET|PASS|PWD|CRED)\w*["\']\s*\]\s*=\s*["\'][^"\']{8,}["\']',
+            r'process\.env\.\w*(?:KEY|TOKEN|SECRET|PASS|PWD|CRED)\w*\s*=\s*["\'][^"\']{8,}["\']',
+            r'os\.putenv\s*\(\s*["\']\w*(?:KEY|TOKEN|SECRET|PASS|PWD|CRED)\w*["\']',
         ],
         languages=["python","javascript"],
         description="런타임에 환경변수에 직접 시크릿 할당 — 프로세스 목록에서 노출",
@@ -675,8 +678,10 @@ PART3_RULES: list[UltraRule] = [
         law_refs=["개인정보보호법 제28조의8(개인정보의 국외이전)", "개인정보보호법 제28조의9"],
         patterns=[
             r'(?:aws|azure|gcp).*(?:us-east|eu-west|ap-northeast).*(?:personal|user_data)',
-            r'transfer.*overseas.*(?!.*consent)',
-            r'send_to.*(?:us-|eu-|ap-).*(?:name|email|phone)',
+            # `transfer`·`overseas` 만으로는 국외이전이 아니다 — 이중 언어 라벨("transfer", en:
+            # "Overseas transfer")에 걸렸다(2026-12-17 6차). 전송 **동작**과 대상 데이터를 함께 본다.
+            r'(?:send|transfer|upload|export|forward)\w*(?:overseas|abroad|cross_?border)\w*\s*\(',
+            r'(?:send|transfer|upload|export|forward)\w*\s*\([^)\n]*(?:us-|eu-|ap-)(?:east|west|north|south)',
         ],
         languages=["python","javascript","yaml","hcl"],
         description="개인정보 국외이전 시 정보주체 동의 없이 해외 서버 전송",

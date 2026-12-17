@@ -346,6 +346,8 @@ EXTENDED_RULES: list[UltraRule] = [
                   r'router\.(?:get|post|put|delete)\s*\((?!.*rateLimit)',
                   r'@GetMapping(?!.*RateLimiter)'],
         languages=["python","javascript","java"],
+        # 라우트마다 1건이 아니라 파일 단위 신호다 — 제한 설정이 파일 어디에도 없을 때만 1건.
+        match_filter="rate_limit_file",
         description="API Rate Limiting 미적용 — 무차별 대입, 자원 고갈 공격 가능",
         remediation="flask-limiter, express-rate-limit, Bucket4j 적용 (예: 분당 100회)",
         cvss_base=7.5, tags=["api","rate-limiting","dos","brute-force"],

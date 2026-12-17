@@ -49,9 +49,9 @@
       "id": "tests-passed",
       "project": "nextsast",
       "label": "pytest 통과 수",
-      "value": "1,384",
+      "value": "1,391",
       "as_of": "2026-12-17",
-      "source": "python3 -m pytest tests -q — 1,384 passed, 2 skipped (1,386 수집). 6차: 자기탐지 정리(주석/docstring 건너뛰기·nextsast:ignore·규칙 결함 13종) 회귀 70건 추가 후",
+      "source": "python3 -m pytest tests -q — 1,391 passed, 2 skipped (1,393 수집). 6차: 자기탐지 정리 + 재스캔 전 규칙 결함 6종(File-002·SC-CHAN·RT-001·KR-006·GOV-006·API-001) 회귀 후",
       "stale": [
         "1,031",
         "1,032",
@@ -99,7 +99,11 @@
         "1,314 passed",
         "1,314 통과",
         "1,316",
-        "1,316 수집"
+        "1,316 수집",
+        "1,384",
+        "1,384 passed",
+        "1,384 통과",
+        "1,386 수집"
       ],
       "severity": "fail",
       "why": "1,032 통과·2 실패는 bandit 콘솔 바이너리가 PATH 에 없던 환경의 값이다. 어댑터가 `python -m bandit` 로 대체 실행하도록 고친 뒤 1,034 통과·2 스킵(선택 의존성 semgrep·safety)으로 재현된다.",
@@ -113,9 +117,9 @@
       "id": "tests-collected",
       "project": "nextsast",
       "label": "pytest 수집 수",
-      "value": "1,386",
+      "value": "1,393",
       "as_of": "2026-12-17",
-      "source": "python3 -m pytest tests -q --collect-only — 1,386 tests collected",
+      "source": "python3 -m pytest tests -q --collect-only — 1,393 tests collected",
       "stale": [
         "1,165",
         "1,204",
@@ -125,7 +129,9 @@
         "1,307",
         "1,312",
         "1,316",
-        "1,314"
+        "1,314",
+        "1,386",
+        "1,384"
       ],
       "severity": "info",
       "why": "수집 수는 통과 수와 다르다(스킵 2). 문서에 둘을 섞어 쓰지 않는다.",

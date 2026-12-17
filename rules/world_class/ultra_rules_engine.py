@@ -431,6 +431,9 @@ ULTRA_RULES: List[UltraRule] = [
             r'sha1\s*\(\s*\$(?:password|pass)',
         ],
         languages=["python","java","javascript","php","ruby","go"],
+        # 같은 결함을 KISA-2-01 은 문맥 훅으로 LOW 까지 내린다(지문·중복제거용 md5).
+        # Ultra 쪽만 HIGH 로 두면 같은 줄이 두 심각도로 집계된다(2026-12-17 6차).
+        match_filter="weak_hash_context",
         description="MD5/SHA1은 충돌 공격에 취약 — 비밀번호 해시로 절대 사용 금지",
         remediation="비밀번호: bcrypt/scrypt/argon2 사용. 파일 무결성: SHA-256/SHA-3 사용",
         cvss_base=7.5, exploitability="high",
@@ -914,13 +917,16 @@ ULTRA_RULES: List[UltraRule] = [
         cwe_ids=["CWE-22"], owasp_refs=["A01:2025"],
         isms_p_ctrl="2.10.1", law_refs=[],
         patterns=[
-            r'open\s*\(\s*.*(?:request|input|user|params).*\.',
+            # `urlopen(`·`Open(true)` 의 `open(` 부분 문자열을 잡던 결함(2026-12-17 6차).
+            # 파일 입출력 `open(` 만, 그것도 입력 출처가 HTTP 일 때(필터 user_path)만 본다.
+            r'(?<![\w.])open\s*\([^)\n]*(?:request\.|req\.|user_input|params\[)',
             r'file\s*=\s*.*(?:request\.GET|request\.POST|params)',
             r'path\.join\s*\(.*(?:request|user_input)',
             r'send_file\s*\(\s*.*(?:request|user)',
             r'readFile\s*\(\s*req\.',
         ],
         languages=["python","javascript","java","php","ruby"],
+        match_filter="user_path",
         description="사용자 입력 경로로 서버 파일 접근 — ../../../etc/passwd 가능",
         remediation="os.path.realpath() + os.path.commonpath()로 허용 디렉토리 검증",
         cvss_base=9.1, exploitability="very_high",
@@ -976,9 +982,10 @@ ULTRA_RULES: List[UltraRule] = [
         cwe_ids=["CWE-208"], owasp_refs=["A02:2025"],
         isms_p_ctrl="2.7.1", law_refs=[],
         patterns=[
-            r'(?:password|token|secret)\s*==\s*',
-            r'if\s+.*(?:password|token)\s*==\s*',
-            r'hash\s*==\s*(?:expected|stored)',
+            # `===` 는 JS 동등 연산자다 — `streamToken === streamToken` 은 비교가 아니다.
+            r'(?:password|token|secret)\s*==(?!=)\s*',
+            r'if\s+.*(?:password|token)\s*==(?!=)\s*',
+            r'hash\s*==(?!=)\s*(?:expected|stored)',
         ],
         languages=["python","javascript","go","ruby","java"],
         description="일반 문자열 비교로 비밀번호/토큰 검증 — 응답 시간으로 내용 추측 가능",

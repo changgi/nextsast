@@ -1497,3 +1497,66 @@ class TestWebSocketOriginScope:
     def test_browser_client_constructor_is_not_a_server_bug(self, engine):
         code = 'const ws = new WebSocket(`${proto}//${location.host}/ws/events`);'
         assert self.R not in scan(engine, code, "javascript", "dashboard.js")
+
+
+class TestRound6RuleFixups:
+    """O. 6차 재스캔 전 정리 — 전수 239저장소에서 드러난 규칙 결함 6종."""
+
+    def test_path_traversal_ignores_urlopen_and_Open(self, engine):
+        """`urlopen(`·`Open(true)` 의 `open(` 부분 문자열은 파일 접근이 아니다."""
+        assert "ULTRA-FILE-002" not in scan(
+            engine, 'o = urllib.request.urlopen(urllib.request.Request(url), timeout=30)',
+            "python", "discover.py")
+        assert "ULTRA-FILE-002" not in scan(
+            engine, 'onClick={()=>{Open(true);setQuery("");}}', "javascript", "App.jsx")
+        assert "ULTRA-FILE-002" in scan(
+            engine, 'data = open(request.args["path"]).read()', "python", "files.py")
+
+    def test_timing_attack_ignores_js_equality_operator(self, engine):
+        """`streamToken === streamToken` 은 비교가 아니라 동등 연산자다."""
+        assert "ULTRA-SC-CHAN-001" not in scan(
+            engine, 'if (ev.streamToken === streamToken) return;', "javascript", "stream.js")
+        assert "ULTRA-SC-CHAN-001" in scan(
+            engine, 'if password == stored_password:', "python", "login.py")
+
+    def test_env_assignment_requires_secret_name(self, engine):
+        """`os.environ["RANKING_FORCE_ART"] = "1"` 은 시크릿 노출이 아니다."""
+        assert "ULTRA-RT-001" not in scan(
+            engine, 'os.environ["RANKING_FORCE_ART"] = "1"', "python", "run.py")
+        assert "ULTRA-RT-001" in scan(
+            engine, 'os.environ["PAYMENT_API_KEY"] = "live-9f3c1e7b24d8"', "python", "run.py")
+
+    def test_overseas_transfer_requires_a_send_call(self, engine):
+        """이중 언어 라벨(`transfer`, `Overseas transfer`)은 국외이전이 아니다."""
+        assert "ULTRA-KR-006" not in scan(
+            engine, '{ key: "transfer", ko: "국외 이전", en: "Overseas transfer", max: 14 },',
+            "javascript", "aigate.js")
+        assert "ULTRA-KR-006" in scan(
+            engine, 'send_to_overseas(personal_data={"name": name, "email": email})',
+            "python", "export.py")
+
+    def test_consent_rule_ignores_prose(self, engine):
+        """영어 산문(“the pasted register is read only inside the browser”)은 수집 코드가 아니다."""
+        assert "ULTRA-GOV-006" not in scan(
+            engine, '"register is read only inside the browser; any report or CSV "', "javascript", "i18n.js")
+        assert "ULTRA-GOV-006" in scan(
+            engine, 'cur.execute("INSERT INTO users (name, email) VALUES (?,?)", (n, e))',
+            "python", "join.py")
+
+    def test_rate_limit_is_a_file_signal(self, engine):
+        """라우트마다 1건이 아니라, 제한 설정이 파일에 없을 때 첫 라우트 1건."""
+        code = ("router.get('/a', handler);\n"
+                "router.get('/b', handler);\n"
+                "router.get('/c', handler);\n")
+        rows = [f for f in engine.scan_text(code, "javascript", "api.js")
+                if f["rule_id"] == "ULTRA-API-001"]
+        assert len(rows) == 1
+        with_limit = "app.use(rateLimit({ windowMs: 60000, max: 100 }));\n" + code
+        assert not [f for f in engine.scan_text(with_limit, "javascript", "api.js")
+                    if f["rule_id"] == "ULTRA-API-001"]
+
+    def test_weak_hash_severity_matches_kisa_rule(self, engine):
+        """같은 md5 줄이 Ultra 와 KISA 룰에서 서로 다른 심각도로 집계되면 안 된다."""
+        rows = [f for f in engine.scan_text("h = hashlib.md5(data).hexdigest()", "python", "a.py")
+                if f["rule_id"] == "ULTRA-CRYPTO-001"]
+        assert rows and rows[0]["severity"] == "LOW"
