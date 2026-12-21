@@ -23,6 +23,7 @@ from predictive import PredictiveComplianceEngine
 try:
     from rules.world_class import get_ultra_engine, ALL_ULTRA_RULES
     from rules.world_class.ultra_rules_engine import UltraRulesEngine
+    from rules.overlap_dedupe import dedupe_findings as _dedupe_findings
     _ULTRA_AVAILABLE = True
 except ImportError:
     _ULTRA_AVAILABLE = False
@@ -368,6 +369,10 @@ def main()->int:
     SEV_MAP={"CRITICAL":0,"HIGH":1,"MEDIUM":2,"LOW":3,"INFO":4}
     min_sev=SEV_MAP[args.severity]
     all_raw = raw + ultra_findings
+    if _ULTRA_AVAILABLE:
+        # 같은 (파일, 줄)에 CRYPTO-BS 정본 룰이 보고했으면 기존 룰의 같은 줄 보고를 내린다
+        # (L1 ↔ Ultra 중복 방지 — rules/overlap_dedupe.py).
+        all_raw = _dedupe_findings(all_raw)
     findings=[f for f in all_raw if SEV_MAP.get(f.get("severity","LOW"),4)<=min_sev]
     findings=findings[:args.max_findings]
 

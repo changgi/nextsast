@@ -6,6 +6,56 @@
 
 ---
 
+## [7.2.0] — 2026-12-21 — Boneh–Shoup 암호 오용 P0 룰 6종(CRYPTO-BS-001~006) · 같은 줄 중복 보고 정리
+
+《A Graduate Course in Applied Cryptography》(Boneh–Shoup, v0.6)의 장·절을 근거로 **암호 오용 P0 룰 6종**을
+`rules/world_class/ultra_rules_crypto_bs.py` 에 추가했다. 기존 룰 체계(UltraRule 스키마·언어 정규화·
+문맥 필터·심각도/CWE/ISMS-P/law_refs)를 그대로 따르고, 룰마다 책 근거(장·PDF 쪽/책 쪽)와 오탐 필터를 붙였다.
+
+| 룰 ID | 이름 | 심각도 | 책 근거 (PDF/책) |
+|---|---|---|---|
+| `CRYPTO-BS-001` | ECB 운용 모드 사용 | CRITICAL | §4.1 (112/96), §5.3 (197/181) |
+| `CRYPTO-BS-002` | 하드코딩된 키·IV·nonce | CRITICAL | §5.5 (217/201), §9.5 (393/377), §8.10 (340/324) |
+| `CRYPTO-BS-003` | 인증 없는 암호화(무결성 누락) | HIGH | §9.1 (374/358), §9.4.1 (383/367), §12.2.1 (485/469) |
+| `CRYPTO-BS-004` | 취약한 비밀번호 해시 | HIGH | §8.3 (309/293), §18.4 (738/724) |
+| `CRYPTO-BS-005` | 비밀 의존 비암호 난수 (HIGH 비밀 문맥 / MEDIUM 일반) | HIGH | §3.1 (61/45), §3.7 (86/70), §3.10 (96/80) |
+| `CRYPTO-BS-006` | TLS·인증서 검증 해제 | CRITICAL | §13.8 (582/566), §21.10 (911/897), §10.7 (433/417) |
+
+### 같은 줄 중복 보고 정리 — `rules/overlap_dedupe.py`
+
+기존 ULTRA-CRYPTO-001/002/003/006·ULTRA-TLS-001, KISA 약한해시·하드코딩 키·난수·JWT 룰,
+Go/C#/Ruby 약한 해시 룰과 같은 (파일, 줄)이 겹친다. 룰 정의는 지우지 않고(기존 단위 시험·기준선
+계보 보존), 합친 결과에서 **정본(CRYPTO-BS)이 그 줄을 보고했으면 그 줄의 기존 룰 보고를 내린다**.
+`UltraRulesEngine.scan_text`(Ultra 안)·`main.py scan`(L1+Ultra 합친 뒤)·조직 스캔 `dedupe` 에 적용했다.
+서로 다른 결함이 한 줄에 있으면(예: ECB + 하드코딩 키) 정본끼리라 둘 다 남는다.
+
+### 문맥 필터 — `rules/match_filters.py` ㉜절(`crypto_bs_*`)
+
+- `crypto_bs_scope`: 테스트·문서 경로(`tests/`·`docs/`·`test_*`·`*.md`) allowlist — `examples/`·`samples/` 는
+  조직 스캔 정책대로 실제 코드로 본다.
+- `crypto_bs_hardcoded_key`: 환경변수·시크릿 참조(`$VAR`, `os.environ`, `process.env`, `${{ secrets.* }}`),
+  템플릿 보간, 자리표시자(`your_*`, `change-me`, `placeholder`, `example`, `dummy`) 제외.
+- `crypto_bs_unauthenticated_encryption`: 같은 파일의 **코드 줄**에 HMAC·GCM·EtM 같은 인증 근거가 있으면 제외
+  (주석 줄은 보지 않음). `createCipher(` 는 인증과 무관하게 항상 보고.
+- `crypto_bs_weak_password_hash`: 주변(±4줄·선언 줄·파일 이름)에 password·auth 문맥이 있을 때만 보고.
+- `crypto_bs_insecure_random`: 뚜렷한 UI·꾸밈 용도(색·지터·셔플·목업)는 건너뛰고, 비밀 문맥 HIGH / 일반 MEDIUM.
+- `crypto_bs_tls_verify`: Python `verify=False` 는 HTTP/TLS 클라이언트 자리에서만( JWT `verify=False` 제외),
+  개발용·자체서명 표시(`# dev-only …`)는 건너뛴다.
+
+### 검증 · 문서
+
+- `tests/fixtures/crypto_bs/` 양성·음성 fixture 13개 + `tests/test_crypto_bs.py` 131 시험.
+- `pytest` 1,396 → **1,527 passed, 2 skipped**(1,529 수집).
+- Ultra 룰 154(Ultra 135 + 멀티언어 19) → **160**(Ultra 141 + 멀티언어 19).
+- 룰 카탈로그 `docs/crypto_bs_rules.md` · `scripts/doc_sync_facts.json`·`README.md` 수치 동기화 · VERSION 7.2.0.
+- `scripts/gate_selftest.py` 4/4 · `scripts/verify_doc_sync.py --gate` 통과 · `scripts/e2e_gate.py` 2/2 · 자기탐지 0건 유지.
+- **240개 저장소 파일럿**(`deliverables/nextsast-crypto-bs-20261221/pilot/`, 240/240 성공): 탐지 **24건** —
+  `CRYPTO-BS-005` 14건(확정 실탐 3·실탐(낮음) 4·검토필요 7), `CRYPTO-BS-006` 10건(실탐(낮음)), 확정 오탐 0.
+  `001`~`004` 은 탐지 0(실제 코드에 ECB·하드코딩 키·인증 없는 CBC·취약 비밀번호 해시 패턴이 없음).
+  1차 파일럿의 `CRYPTO-BS-005` 「일반 MEDIUM」 80건(오탐률 20% 초과)은 문맥 필터를 보강해 14건으로 줄이고 출시했다.
+
+---
+
 ## [Unreleased] — 2026-12-17 (6차) — 자기탐지 484 → **0** · 주석/docstring 건너뛰기 · `# nextsast:ignore` · 스니펫 카탈로그 JSON 분리
 
 5차에서 171룰이 기준선이 되면서 **`nextsast` 자기탐지가 484건**(CRITICAL 108)이 됐다. 파일·줄을

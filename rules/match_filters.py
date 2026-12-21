@@ -1048,5 +1048,203 @@ def medical_transport(line: str, match: Any, ctx: Dict) -> bool:
     return any(_TRANSPORT_CALL.search(w) for w in window)
 
 
+# ══════════════════════════════════════════════════════════════════════════════
+# ㉜ Boneh–Shoup 암호 오용 P0 (CRYPTO-BS-001~006) — 경로 allowlist + 문맥 필터
+# ══════════════════════════════════════════════════════════════════════════════
+# 테스트·문서 경로는 룰 레벨에서도 건너뛴다(조직 스캔은 이미 테스트 경로를 빼지만,
+# CLI 로 저장소를 통째로 돌릴 때 픽스처·문서의 «설명용» 코드가 소음이 된다).
+# examples/·samples/ 는 실제 실행 코드라 남긴다(2026-12-17 창기님 결정 — org 스캔 정책).
+_BS_SKIP_PATH = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|specs?|docs?)(?:/|$)"
+    r"|(?:^|/)(?:test_[^/]*|[^/]*_test\.[A-Za-z0-9]+|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$"
+    r"|\.(?:md|rst|txt)$",
+    re.I,
+)
+
+
+@register("crypto_bs_scope")
+def crypto_bs_scope(line: str, match: Any, ctx: Dict) -> bool:
+    """테스트·문서 경로의 «설명용» 코드는 CRYPTO-BS 룰로 세지 않는다."""
+    p = _path(ctx)
+    return not (p and _BS_SKIP_PATH.search(p))
+
+
+_BS_COMMENT_LINE = re.compile(r"^\s*(?://|#|/\*|\*|--|;)")
+
+
+def _bs_code_lines(ctx: Dict) -> List[str]:
+    """파일의 «코드» 줄 — 주석 줄은 문맥 판단(«HMAC 이 있나», «password 가 있나»)에 넣지 않는다."""
+    return [ln for ln in _file_lines(ctx) if ln.strip() and not _BS_COMMENT_LINE.match(ln)]
+
+
+def _bs_file_code_has(ctx: Dict, pattern: str) -> bool:
+    rx = re.compile(pattern, re.I)
+    return any(rx.search(ln) for ln in _bs_code_lines(ctx))
+
+
+# ── CRYPTO-BS-002: 하드코딩 키·IV·nonce ───────────────────────────────────────
+_BS_PLACEHOLDER = re.compile(
+    r"(?:your[-_]?|change[-_]?me|replace[-_]?me|placeholder|example|sample|dummy|"
+    r"fake|todo|redacted|xxxx|\.\.\.|\bhere\b)",
+    re.I,
+)
+_BS_ENV_ANY = re.compile(
+    r"(?:\$\{|#\{|\{\{|process\.env|os\.environ|getenv|import\.meta\.env|secrets\.)", re.I)
+
+
+@register("crypto_bs_hardcoded_key")
+def crypto_bs_hardcoded_key(line: str, match: Any, ctx: Dict) -> bool:
+    """문자열 리터럴이 «키·IV» 자리라도 환경변수 참조·자리표시자·보간값이면 하드코딩이 아니다."""
+    text = match.group(0) if hasattr(match, "group") else str(match)
+    if _ENV_REF.search(line) or _ENV_REF.search(text):
+        return False
+    if _PLACEHOLDER_VALUE.search(text) or _BS_PLACEHOLDER.search(text):
+        return False
+    if _BS_ENV_ANY.search(line):
+        return False
+    return True
+
+
+# ── CRYPTO-BS-003: 인증 없는 암호화(무결성 누락) ───────────────────────────────
+_BS_AUTH_PRESENT = re.compile(
+    r"(?:createHmac|hmac\.new|hmac\.digest|HmacSHA|HMAC|authTag|getAuthTag|setAuthTag|"
+    r"\bGCM\b|CipherMode\.GCM|modes\.GCM|MODE_GCM|Poly1305|ChaCha20[_-]?Poly1305|"
+    r"\bAEAD\b|encrypt[_-]?then[_-]?mac|EncryptAndAuthenticate|EVP_AEAD)",
+    re.I,
+)
+
+
+@register("crypto_bs_unauthenticated_encryption")
+def crypto_bs_unauthenticated_encryption(line: str, match: Any, ctx: Dict) -> bool:
+    """같은 파일에 HMAC·GCM·EtM(인증) 근거가 있으면 «인증 없는 암호화»가 아니다.
+
+    * Node 의 deprecated `createCipher(` 는 인증과 무관하게 항상 취약하다(키 유도도 MD5).
+    * 파일 전체를 보는 근사다 — HMAC 이 다른 파일에 있는 Encrypt-then-MAC 구성은 못 본다
+      (파일럿 리포트의 한계 항목).
+    """
+    text = match.group(0) if hasattr(match, "group") else str(match)
+    if re.search(r"\bcreateCipher\s*\(", text):
+        return True
+    return not _bs_file_code_has(ctx, _BS_AUTH_PRESENT.pattern)
+
+
+# ── CRYPTO-BS-004: 취약 비밀번호 해시 ──────────────────────────────────────────
+_BS_PASSWORD_CTX = re.compile(
+    r"password|passwd|\bpwd\b|passphrase|비밀번호|비번|credential|login|sign[_-]?in|"
+    r"log[_-]?in|auth(?:enticat|oriz)?|회원|계정|\bpw\b",
+    re.I,
+)
+_BS_AUTH_FILENAME = re.compile(r"(?:pass|passwd|auth|login|credential)", re.I)
+
+
+@register("crypto_bs_weak_password_hash")
+def crypto_bs_weak_password_hash(line: str, match: Any, ctx: Dict) -> bool:
+    """MD5/SHA-1 이 **비밀번호 문맥**에서 쓰일 때만 취약 비밀번호 해시로 본다.
+
+    파일 체크섬·중복제거용 해시(주변에 password·auth 가 없음)는 기존 약한 해시 룰이
+    LOW 로 다루고, 이 룰은 보고하지 않는다.
+    """
+    window = [line]
+    lines, idx = _ctx_lines(ctx)
+    if lines and idx is not None:
+        window += [ln for ln in lines[max(0, idx - 4): idx + 3]
+                   if not _BS_COMMENT_LINE.match(ln)]
+    window += [ln for ln in _prev_lines(ctx, 3) if _DECL_LINE.search(ln)]
+    if any(_BS_PASSWORD_CTX.search(w) for w in window):
+        return True
+    base = _path(ctx).rsplit("/", 1)[-1]
+    return bool(base and _BS_AUTH_FILENAME.search(base))
+
+
+# ── CRYPTO-BS-005: 비밀 의존 비암호 난수 ───────────────────────────────────────
+_BS_SECRET_RAND_CTX = re.compile(
+    r"(?:\btoken|nonce|\biv\b|\bsalt\b|\botp\b|\bsecret|\bsession|\bcsrf\b|password|passwd|"
+    r"(?:api|secret|private|public|aes|encryption|decryption|hmac|signing|master|cipher|crypto)[_-]?key\b|"
+    r"\bauth\b|\bauth(?:enticat|oriz)\w*|invit|coupon|voucher|ticket|captcha|인증|발급|"
+    r"\bcert|license|\breset\b|\bmfa\b|\b2fa\b|\bcode\b|예약|\bbooking\b|\breserv\w*|verif)",
+    re.I,
+)
+# 암호 헬퍼의 대체 구현(plain-HTTP 데모용 fallback) 문맥 — MEDIUM.
+_BS_CRYPTO_HELPER_CTX = re.compile(
+    r"(?:randomUuid|randomBytes|getRandomValues|web[-_]?crypto|randomCode|makeCode|"
+    r"generateToken|makeToken|randomToken|randomString|fallbackRandom)",
+    re.I,
+)
+_BS_DECL_ANY = re.compile(
+    r"^\s*(?:(?:export|default|public|private|protected|static|final|async)\s+)*"
+    r"(?:def|function|func|class|interface|const|let|var)\b|\)\s*\{\s*$|=>\s*\{",
+    re.I,
+)
+
+
+def _bs_decl_window(line: str, ctx: Dict) -> List[str]:
+    decl = [ln for ln in _prev_lines(ctx, 6)
+            if _BS_DECL_ANY.search(ln) and not _BS_COMMENT_LINE.match(ln)]
+    return [line] + decl
+
+
+def _bs_secret_rand_context(line: str, ctx: Dict) -> bool:
+    if any(_BS_SECRET_RAND_CTX.search(w) for w in _bs_decl_window(line, ctx)):
+        return True
+    base = _path(ctx).rsplit("/", 1)[-1]
+    return bool(base and _BS_SECRET_RAND_CTX.search(base))
+
+
+def _bs_helper_rand_context(line: str, ctx: Dict) -> bool:
+    if any(_BS_CRYPTO_HELPER_CTX.search(w) for w in _bs_decl_window(line, ctx)):
+        return True
+    base = _path(ctx).rsplit("/", 1)[-1]
+    return bool(base and _BS_CRYPTO_HELPER_CTX.search(base))
+
+
+@register("crypto_bs_insecure_random")
+def crypto_bs_insecure_random(line: str, match: Any, ctx: Dict) -> bool:
+    """비밀 문맥이면 HIGH, 암호 헬퍼의 대체 구현이면 MEDIUM. 그 밖의 일반 용도는 보고하지 않는다.
+
+    계획서의 «MEDIUM(일반)» 을 240개 저장소 파일럿에 그대로 적용하자 일반 Math.random()·
+    random.Random(seed) 대부분이 UI·샘플 시드·객체 id (오탐률 20% 초과)라, 필터를 보강해
+    **비밀 문맥과 암호 헬퍼 대체 구현만** 남긴다. 일반 사용은 기존 난수 룰(KISA-2-09·
+    KR-2-03·ULTRA-CRYPTO-006)이 문맥 LOW 로 계속 다룬다.
+    """
+    if _bs_secret_rand_context(line, ctx):
+        return True
+    return _bs_helper_rand_context(line, ctx)
+
+
+@register_severity("crypto_bs_insecure_random")
+def _severity_crypto_bs_random(line: str, match: Any, ctx: Dict) -> Optional[str]:
+    if _bs_secret_rand_context(line, ctx):
+        return "HIGH"
+    if _bs_helper_rand_context(line, ctx):
+        return "MEDIUM"
+    return None
+
+
+# ── CRYPTO-BS-006: TLS·인증서 검증 해제 ───────────────────────────────────────
+_BS_DEV_ONLY = re.compile(
+    r"(?:#|//|/\*)\s*.*(?:dev[-_ ]?only|development[-_ ]?only|dev\s*(?:mode|용|환경)|"
+    r"개발용|로컬\s*테스트|self[-_ ]?signed.*(?:dev|local)|(?:dev|local).*self[-_ ]?signed|"
+    r"자체\s*서명.*(?:개발|테스트|로컬))",
+    re.I,
+)
+_BS_HTTP_CTX = re.compile(
+    r"(?:requests|httpx|session|urlopen|urllib|aiohttp|ClientSession|"
+    r"\.(?:get|post|put|patch|delete|head|request)\s*\(|http|https|ssl|tls)",
+    re.I,
+)
+
+
+@register("crypto_bs_tls_verify")
+def crypto_bs_tls_verify(line: str, match: Any, ctx: Dict) -> bool:
+    """`verify=False` 는 HTTP/TLS 클라이언트 자리에서만 본다 — JWT `jwt.decode(verify=False)` 는
+    TLS 검증 해제가 아니다(그 줄은 JWT 룰의 몫이다). 개발용 자체서명 표시는 건너뛴다."""
+    text = match.group(0) if hasattr(match, "group") else str(match)
+    if _BS_DEV_ONLY.search(line):
+        return False
+    if re.match(r"\s*verify\s*=\s*False", text, re.I):
+        return bool(_BS_HTTP_CTX.search(line))
+    return True
+
+
 def summary() -> Dict[str, List[str]]:
     return {"filters": sorted(FILTERS)}

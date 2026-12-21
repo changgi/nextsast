@@ -11,6 +11,7 @@
 
 ## 가이드
 - [커스텀 룰 작성](guides/rule_authoring.md) — 보안 룰 추가·수정
+- [Boneh–Shoup 암호 오용 룰 6종](crypto_bs_rules.md) — CRYPTO-BS-001~006
 - [KISA 보호나라 연동](guides/kisa_integration.md) — KR_RiskScore, 경보 단계 연동
 
 ## 기타

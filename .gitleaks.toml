@@ -20,6 +20,8 @@ paths = [
   '''^tests/test_rule_false_positives\.py$''',
   '''^tests/test_forensic\.py$''',
   '''^tests/test_rules\.py$''',
+  '''^tests/test_crypto_bs\.py$''',
+  '''^tests/fixtures/crypto_bs/''',
   '''^docs/api/rest_api\.md$''',
 ]
 

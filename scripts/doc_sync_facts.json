@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated": "2026-12-17",
+  "updated": "2026-12-21",
   "note": "문서에 적힌 수치의 '지금 값'과 '지난 값'. 지난 값이 현재 주장으로 남아 있으면 scripts/verify_doc_sync.py 가 잡는다. 값은 scripts/measure_facts.py 로 코드에서 다시 잰 것만 적는다(2026-12-17).",
   "scan": [
     "README.md",
@@ -26,18 +26,21 @@
       "id": "rules-total",
       "project": "nextsast",
       "label": "Ultra 룰 수",
-      "value": "154",
-      "as_of": "2026-12-17",
-      "source": "scripts/measure_facts.py — Ultra 61(engine)+28(extended)+46(part3)=135 + 멀티언어 19 = 154 (rules/rule_set.py 66개는 KISA 세트로 총계에 넣지 않는다)",
+      "value": "160",
+      "as_of": "2026-12-21",
+      "source": "scripts/measure_facts.py — Ultra 61(engine)+28(extended)+46(part3)+6(crypto_bs)=141 + 멀티언어 19 = 160 (rules/rule_set.py 66개는 KISA 세트로 총계에 넣지 않는다)",
       "stale": [
         "룰 171",
         "171 룰",
         "171 rules",
         "Ultra 171",
-        "룰 171개"
+        "룰 171개",
+        "154",
+        "룰 154개",
+        "Ultra 154"
       ],
       "severity": "fail",
-      "why": "2026-12-15 커밋 메시지가 '룰 171(Ultra 135)'이라 적었지만, 171 이 되는 모듈 합은 저장소에 없다(154 = 135+19). 룰 수를 쓸 때는 모듈별 합을 먼저 확인한다.",
+      "why": "2026-12-21 Boneh–Shoup 암호 오용 P0 룰 6종(CRYPTO-BS-001~006) 추가로 Ultra 135→141, 총 154→160. 룰 수를 쓸 때는 모듈별 합을 먼저 확인한다(옛 커밋 메시지의 171 은 근거를 찾지 못했다).",
       "probe": {
         "kind": "command",
         "command": "{py} scripts/measure_facts.py --no-collect",
@@ -49,9 +52,9 @@
       "id": "tests-passed",
       "project": "nextsast",
       "label": "pytest 통과 수",
-      "value": "1,396",
-      "as_of": "2026-12-17",
-      "source": "python3 -m pytest tests -q — 1,391 passed, 2 skipped (1,393 수집). 6차: 자기탐지 정리 + 재스캔 전 규칙 결함 6종(File-002·SC-CHAN·RT-001·KR-006·GOV-006·API-001) 회귀 후",
+      "value": "1,527",
+      "as_of": "2026-12-21",
+      "source": "python3 -m pytest tests -q — 1,527 passed, 2 skipped (1,529 수집). 2026-12-21 CRYPTO-BS 6룰 + 테스트 131건 추가(1,396 → 1,527)",
       "stale": [
         "1,031",
         "1,032",
@@ -105,7 +108,12 @@
         "1,384 통과",
         "1,386 수집",
         "1,391",
-        "1,393 수집"
+        "1,393 수집",
+        "1,396",
+        "1,517",
+        "1,519",
+        "1,524",
+        "1,526"
       ],
       "severity": "fail",
       "why": "1,032 통과·2 실패는 bandit 콘솔 바이너리가 PATH 에 없던 환경의 값이다. 어댑터가 `python -m bandit` 로 대체 실행하도록 고친 뒤 1,034 통과·2 스킵(선택 의존성 semgrep·safety)으로 재현된다.",
@@ -119,9 +127,9 @@
       "id": "tests-collected",
       "project": "nextsast",
       "label": "pytest 수집 수",
-      "value": "1,398",
-      "as_of": "2026-12-17",
-      "source": "python3 -m pytest tests -q --collect-only — 1,393 tests collected",
+      "value": "1,529",
+      "as_of": "2026-12-21",
+      "source": "python3 -m pytest tests -q --collect-only — 1,529 tests collected",
       "stale": [
         "1,165",
         "1,204",
@@ -133,7 +141,10 @@
         "1,316",
         "1,314",
         "1,386",
-        "1,384"
+        "1,384",
+        "1,398",
+        "1,519",
+        "1,526"
       ],
       "severity": "info",
       "why": "수집 수는 통과 수와 다르다(스킵 2). 문서에 둘을 섞어 쓰지 않는다.",

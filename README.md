@@ -4,10 +4,10 @@
 
 **누가 왜 쓰나** — 보안 담당자가 릴리스 전에 코드를 손으로 훑는 대신, **24개 언어를 한 번에 훑어**
 CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관리교육센터 실무용으로 시작해 지금은
-공개 저장소(룰 154 · API 213 · 테스트 1,396)로 서 있습니다.
+공개 저장소(룰 160 · API 213 · 테스트 1,527)로 서 있습니다.
 **성분(어떻게 쟀나)** 은 바로 아래 「검증」과 문서 맨 아래 「성분 — 이 숫자는 어떻게 쟀나」에 있습니다.
 
-**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 154개 · HTTP API 213개 · WebSocket 2개 · AI 에이전트 21개 · 테스트 1,396 통과(2 스킵).
+**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 160개 · HTTP API 213개 · WebSocket 2개 · AI 에이전트 21개 · 테스트 1,527 통과(2 스킵).
 원래 국가기록원 기록관리교육센터 실무용으로 개발된 뒤 v7.1까지 확장되었습니다.
 
 ## 아카이브 정보
@@ -26,9 +26,9 @@ CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관�
 |---|---|
 | 파일 | 294개 (코드·룰·테스트·문서·샘플) |
 | 코드 최대 모듈 | `api/api_server.py` 206KB (FastAPI + WebSocket, HTTP 213 + WS 2) |
-| SAST 룰 | Ultra 135(엔진 61 + 확장 28 + part3 46) + 멀티언어 19 = **154** (24개 언어) |
+| SAST 룰 | Ultra 141(엔진 61 + 확장 28 + part3 46 + crypto_bs 6) + 멀티언어 19 = **160** (24개 언어) |
 | AI 에이전트 | 21개 (A1~A21, A19 = Claude API Guardian) |
-| 테스트 | 1,396 passed / 0 failed / 2 skipped (2026-12-17 실측, 1,398 수집) |
+| 테스트 | 1,527 passed / 0 failed / 2 skipped (2026-12-21 실측, 1,529 수집) |
 | CVE 소스 | 8개 통합 (NVD·CISA KEV·CIRCL·KISA KNVD·CVE.org·OSV·CVEDetails·Snyk) |
 | 컴플라이언스 | ISMS-P 2023 99개 통제 · KISA 가이드 17개 · SARIF 2.1.0 · VEX CycloneDX 1.6 |
 
@@ -38,8 +38,8 @@ CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관�
 불러 세고, `pytest --collect-only` 로 수집 수를, `api/api_server.py` 에서 엔드포인트를 센다.
 
 ```bash
-python3 scripts/measure_facts.py            # 룰 154(Ultra 61+28+46 · 멀티언어 19) · 1,398 수집 · HTTP 213 · WS 2
-python3 -m pytest tests -q                  # 1,396 passed, 2 skipped
+python3 scripts/measure_facts.py            # 룰 160(Ultra 61+28+46+6 · 멀티언어 19) · 1,529 수집 · HTTP 213 · WS 2
+python3 -m pytest tests -q                  # 1,527 passed, 2 skipped
 python3 scripts/gate_selftest.py            # 게이트 자기시험 — 결함을 넣어 실제로 멈추는지(4케이스)
 python3 scripts/verify_doc_sync.py --gate   # 문서–코드 수치 동기화(지난 값 1,031·1,032·룰 171 이 남으면 실패)
 ```
@@ -66,7 +66,7 @@ python3 scripts/verify_doc_sync.py --gate   # 문서–코드 수치 동기화(�
 ├── forensic/ · network/ · dast/ · risk_engine/ · predictive/  # 부가 분석 모듈
 ├── sbom/ · aibom/ · vex/ · sca/       # SBOM·AI-BOM·VEX
 ├── dashboard/ · reports/ · tools/ · scripts/ · utils/
-├── tests/                 # pytest 1,398 수집 (최종 1,396 passed · 2 skipped)
+├── tests/                 # pytest 1,529 수집 (최종 1,527 passed · 2 skipped)
 ├── samples/               # 취약 코드 샘플 (스캐너 자체 검증용, 가짜 키)
 ├── logs/                  # 실행 시 생성되는 DEMO 로그 (git 미추적)
 ├── ci/github-workflows/   # security-scan·nextsast 워크플로 원본 (ci.yml 은 .github 에서 활성)
@@ -147,7 +147,7 @@ KEY     = "AKIAIOSFODNN7EXAMPLE"  # nextsast:ignore — AWS 공식 예시 키
 
 [![Tests](https://img.shields.io/badge/tests-1%2C384%20passed-brightgreen)](tests/) 
 [![API](https://img.shields.io/badge/API-213%20endpoints-blue)](api/api_server.py)
-[![Rules](https://img.shields.io/badge/rules-154개-orange)](rules/)
+[![Rules](https://img.shields.io/badge/rules-160개-orange)](rules/)
 [![Python](https://img.shields.io/badge/python-3.9%2B-blue)](requirements.txt)
 [![Platform](https://img.shields.io/badge/platform-Win%20%7C%20Mac%20%7C%20Linux-lightgrey)](utils/compat.py)
 
@@ -174,11 +174,11 @@ docker compose up -d
 
 | 항목 | 수치 | 참조 |
 |------|------|------|
-| Ultra SAST Rules | 135개 (핵심) + 19개 (멀티언어) | OWASP·CWE·KISA 기반 |
+| Ultra SAST Rules | 141개 (핵심) + 19개 (멀티언어) | OWASP·CWE·KISA 기반 |
 | 지원 언어 | 24개 | Python·Java·Kotlin·Swift·Rust·TypeScript·R 등 |
 | API 엔드포인트 | 213개 | FastAPI + WebSocket |
 | AI 에이전트 | 21개 (A1~A21) | A19: Claude API Guardian |
-| 테스트 | 1,396 passed, 0 failed, 2 skipped ✅ (semgrep·safety 미설치) | pytest |
+| 테스트 | 1,527 passed, 0 failed, 2 skipped ✅ (semgrep·safety 미설치) | pytest |
 | CVE 소스 | 8개 통합 | NVD·CISA·CIRCL·KISA·CVE.org·OSV·CVEDetails·Snyk |
 | 역사 DB | CWE 9년·OWASP 9판본·ISMS-P 9개정 | 2003~2026 |
 | ISMS-P 2023 | 99개 통제 기준 | [isms.kisa.or.kr](https://isms.kisa.or.kr) |
@@ -199,7 +199,7 @@ docker compose up -d
 - 증분 업데이트: P1(5분) ~ P5(7일) 자동 수집
 
 ### 🔬 SAST 엔진
-- Ultra Rules **135개** + 멀티언어 확장 **19개** (Kotlin·Swift·Rust·TypeScript·R)
+- Ultra Rules **141개** + 멀티언어 확장 **19개** (Kotlin·Swift·Rust·TypeScript·R) — 암호 오용 P0 6종(`CRYPTO-BS-001~006`, [docs/crypto_bs_rules.md](docs/crypto_bs_rules.md)) 포함
 - PQC 탐지: RSA·ECDSA·MD5 양자 취약 알고리즘 자동 탐지
 - WebSocket 실시간 스캔: `/ws/scan-live`
 
@@ -278,7 +278,7 @@ nextsast/
 ├── agent_ext/              # A19 AI Guardian (Claude API)
 ├── cve_pipeline/           # OmniCVE Fusion Engine + 역사 DB
 ├── scanner/                # 멀티언어 스캐너 + PQC + Zero-Day
-├── rules/world_class/      # Ultra Rules (135+19개)
+├── rules/world_class/      # Ultra Rules (141+19개)
 ├── forensic/               # Sysinternals+ 포렌식 엔진
 ├── compliance/             # ISMS-P 2023 매핑
 ├── kisa/                   # KISA SW 보안약점 가이드
@@ -352,8 +352,8 @@ GITHUB_TOKEN=ghp_...
 
 | 성분 | 지금 값 | 재는 것 | 명령 |
 |---|---|---|---|
-| SAST 룰 | **154** (Ultra 135 = 엔진 61+확장 28+part3 46 · 멀티언어 19) | 룰 모듈을 실제로 불러 센다(옛 커밋 메시지의 171 은 근거를 찾지 못했다) | `python3 scripts/measure_facts.py` |
-| pytest | **1,396 passed · 2 skipped** (1,398 수집) | 실제 실행 | `python3 -m pytest tests -q` |
+| SAST 룰 | **160** (Ultra 141 = 엔진 61+확장 28+part3 46+crypto_bs 6 · 멀티언어 19) | 룰 모듈을 실제로 불러 센다(옛 커밋 메시지의 171 은 근거를 찾지 못했다) | `python3 scripts/measure_facts.py` |
+| pytest | **1,527 passed · 2 skipped** (1,529 수집) | 실제 실행 | `python3 -m pytest tests -q` |
 | HTTP·WS 엔드포인트 | **213 · 2** | `api/api_server.py` 에서 센다 | `python3 scripts/measure_facts.py` |
 | 게이트 자기시험 | **4/4** | 룰 심각도·모듈 삭제·bandit 대체 실행을 일부러 깨서 게이트가 멈추는가 | `python3 scripts/gate_selftest.py` |
 | 문서–코드 수치 동기화 | **어긋남 0** | 지난 표기(옛 테스트 수·옛 룰 수)가 현재 주장으로 남아 있으면 실패 | `python3 scripts/verify_doc_sync.py --gate` |
@@ -369,6 +369,7 @@ E2E 는 네트워크가 없으면 쇼케이스 check 를 **건너뜀**으로 남
 
 | 버전 | 날짜 | 주요 변경 |
 |------|------|---------|
+| v7.2.0 | 2026-12-21 | Boneh–Shoup 암호 오용 P0 룰 6종(`CRYPTO-BS-001~006`) · 같은 줄 중복 보고 정리 |
 | v7.1.0 | 2026-03-15 | OmniCVE·역사DB·PQC·멀티언어·크로스플랫폼 완성 |
 | v7.0.0 | 2025-12-01 | Sysinternals+·AI에이전트·ISMS-P 통합 |
 | v6.0.0 | 2025-06-01 | Ultra Rules·포렌식엔진·글로벌인텔리전스 |

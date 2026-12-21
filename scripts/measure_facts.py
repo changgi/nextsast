@@ -9,9 +9,9 @@ probe/measure 가 여기 값을 읽어 문서와 대조한다(문서 ↔ 코드)
     python3 scripts/measure_facts.py --pretty
 
 재는 것
-  rules_ultra      Ultra 규칙 = ultra_rules_engine(61) + ultra_rules_extended(28) + ultra_rules_part3(46)
+  rules_ultra      Ultra 규칙 = engine(61) + extended(28) + part3(46) + crypto_bs(6)
   rules_multilang  멀티언어 규칙 19
-  rules_total      Ultra 135 + 멀티언어 19 = 154  ← README 「Ultra Rule 154개」
+  rules_total      Ultra 141 + 멀티언어 19 = 160  ← README 「Ultra Rule 160개」
   rules_v5         v5 규칙 세트(구 세대, 총계에 넣지 않는다)
   tests_collected  `pytest tests --collect-only` 수집 수(README 「1,036 수집」)
   api_http/api_ws  api/api_server.py 의 @app.get|post|... 수(HTTP 213)와 @app.websocket 수(2)
@@ -43,6 +43,7 @@ ULTRA_MODULES = {
     "rules.world_class.ultra_rules_engine": "ULTRA_RULES",
     "rules.world_class.ultra_rules_extended": "EXTENDED_RULES",
     "rules.world_class.ultra_rules_part3": "PART3_RULES",
+    "rules.world_class.ultra_rules_crypto_bs": "CRYPTO_BS_RULES",
 }
 
 

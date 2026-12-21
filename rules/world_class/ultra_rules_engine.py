@@ -31,6 +31,7 @@ from enum import Enum
 
 from rules import match_filters
 from rules import suppression
+from rules import overlap_dedupe
 
 
 class Severity(str, Enum):
@@ -1394,7 +1395,10 @@ class UltraRulesEngine:
                 continue
             if header_has_file_marker and suppression.file_ignores(text, rule.id):
                 continue
-            filter_name = getattr(rule, "match_filter", "") or ""
+            # `match_filter` 는 쉼표로 여러 이름을 적을 수 있다("crypto_bs_scope,crypto_bs_hardcoded_key").
+            # 앞의 필터가 오탐이면 False 로 매칭을 버리고, 뒤의 필터가 문맥으로 심각도를 정한다.
+            filter_names = [n.strip() for n in
+                            (getattr(rule, "match_filter", "") or "").split(",") if n.strip()]
             for i, pattern in enumerate(rule.patterns):
                 try:
                     for m in re.finditer(pattern, text, re.IGNORECASE | re.MULTILINE):
@@ -1415,12 +1419,11 @@ class UltraRulesEngine:
                         ctx = {"text": text, "pos": m.start(), "line": line_no,
                                "line_start": line_start,
                                "language": language, "filepath": filepath}
-                        if filter_name and not match_filters.check(
-                                [filter_name], line, m, ctx):
+                        if filter_names and not match_filters.check(filter_names, line, m, ctx):
                             continue
-                        # 문맥에 따라 심각도만 낮추는 훅(예: 비보안 용도 Math.random() → LOW)
-                        severity = (match_filters.severity_for([filter_name], line, m, ctx)
-                                    if filter_name else None) or rule.severity.value
+                        # 문맥에 따라 심각도를 바꾸는 훅(예: Math.random() 비밀 문맥 HIGH / 일반 MEDIUM / UI LOW)
+                        severity = (match_filters.severity_for(filter_names, line, m, ctx)
+                                    if filter_names else None) or rule.severity.value
                         findings.append({
                             "tool":            "ultra-rules",
                             "rule_id":         rule.id,
@@ -1436,6 +1439,7 @@ class UltraRulesEngine:
                             "line_content":    line.strip()[:1000],
                             "message":         rule.description,
                             "remediation":     rule.remediation,
+                            "references":      rule.references,
                             "code_snippet":    snippet,
                             "cvss_base":       rule.cvss_base,
                             "exploitability":  rule.exploitability,
@@ -1448,7 +1452,9 @@ class UltraRulesEngine:
                         break  # 규칙당 최초 발견만
                 except re.error:
                     pass
-        return findings
+        # 같은 (파일, 줄)에 정본(CRYPTO-BS) 룰이 보고했으면 그 줄의 기존 룰 보고는 내린다.
+        # 같은 룰이 여러 패턴으로 같은 줄을 잡은 경우도 여기서 한 건으로 합쳐진다.
+        return overlap_dedupe.dedupe_findings(findings)
 
     def scan_file(self, filepath: str) -> List[Dict]:
         """파일 스캔"""

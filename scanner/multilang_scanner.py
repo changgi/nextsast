@@ -102,18 +102,29 @@ class MultiLangScanner:
         except Exception:
             return []
 
-        # Ultra Rules 스캔
+        # Ultra Rules 스캔 (match_filter·문맥 심각도도 엔진과 같은 기준으로 적용)
+        from rules import match_filters as _mf
         for rule in self._ultra_rules:
             rule_langs = getattr(rule, "languages", ["generic"])
             if lang not in rule_langs and "generic" not in rule_langs:
                 continue
+            filter_names = [n.strip() for n in
+                            (getattr(rule, "match_filter", "") or "").split(",") if n.strip()]
             patterns = getattr(rule, "patterns", [])
             for pat in patterns:
                 try:
                     for ln, line in enumerate(lines, 1):
-                        if re.search(pat, line, re.I):
-                            findings.append(self._make(rule, filepath, ln, line, lang))
-                            break
+                        m = re.search(pat, line, re.I)
+                        if not m:
+                            continue
+                        ctx = {"lines": lines, "idx": ln - 1,
+                               "language": lang, "filepath": filepath}
+                        if filter_names and not _mf.check(filter_names, line, m, ctx):
+                            continue
+                        sev = (_mf.severity_for(filter_names, line, m, ctx)
+                               if filter_names else None)
+                        findings.append(self._make(rule, filepath, ln, line, lang, sev))
+                        break
                 except re.error:
                     pass
 
@@ -169,7 +180,8 @@ class MultiLangScanner:
             except re.error:
                 pass
 
-        return findings
+        from rules.overlap_dedupe import dedupe_findings
+        return dedupe_findings(findings)
 
     def scan_directory(self, directory: str,
                         max_files: int = 500) -> Dict:
@@ -224,10 +236,10 @@ class MultiLangScanner:
             },
         }
 
-    def _make(self, rule, filepath, ln, line, lang) -> Dict:
+    def _make(self, rule, filepath, ln, line, lang, severity=None) -> Dict:
         return {
             "rule_id":  getattr(rule,"id",""),
-            "severity": str(getattr(rule,"severity","MEDIUM")),
+            "severity": severity or str(getattr(rule,"severity","MEDIUM")),
             "category": str(getattr(rule,"category","")),
             "language": lang,
             "cwe":      (getattr(rule,"cwe_ids",[""]) or [""])[0],
