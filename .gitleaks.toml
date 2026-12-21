@@ -23,6 +23,7 @@ paths = [
   '''^tests/test_crypto_bs\.py$''',
   '''^tests/fixtures/crypto_bs/''',
   '''^docs/api/rest_api\.md$''',
+  '''^docs/crypto_bs_rules\.md$''',
 ]
 
 regexTarget = "line"
