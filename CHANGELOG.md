@@ -6,6 +6,24 @@
 
 ---
 
+## [7.3.0] — 2026-12-23 — 병렬 토너먼트 러너(Parallel Candidate Tournament + Auto-Selector) · CRYPTO-BS-005 골든 코퍼스
+
+룰·문맥 필터 튜닝을 후보 경쟁으로 바꾼다. 여러 후보 패치를 **독립 git worktree** 에서 병렬로
+평가하고, 하드 게이트를 통과한 후보만 목적함수(오탐 감소율 0.7 + 스캔 속도 0.3)로 채점해
+기준선보다 엄격히 높은 최고 점수 후보 하나만 자동 승자 채택한다.
+
+- `tournament/runner.py`·`gates.py`·`scoring.py`·`worktree.py`·`benchmark.py`·`selfscan.py`·`report.py`
+- `scripts/run_tournament.py` CLI — `--spec` · `--out` · `--md` · `--apply` · `--workers` · `--keep-worktrees` · `--require-winner`
+- 하드 게이트(탈락선): `pytest` 회귀 0 · `gate_selftest` 통과 · 자기탐지 0건 · 골든 TP 재현율 100%
+- 목적함수: 0.7 × 오탐 감소율 + 0.3 × 속도 점수. 스캔 시간(ms)은 병렬 작업 종료 뒤 후보별 순차 재측정(중앙값)
+- 승자 채택: 기준선(0) + `min_score_delta` 0.005 를 엄격히 넘을 때만. `winner_branch`(`tournament-winner/<id>`) · `--apply`
+- 탈락·패배·승자 모든 후보의 임시 worktree 자동 정리(`git worktree remove --force` + `prune`)
+- 골든 코퍼스 `samples/tournament/golden_corpus.json` — CRYPTO-BS-005 문맥 경계 TP 14 · FP 12
+- 실제 3후보 파일럿(`tournament/pilot_spec.json`): `precision-boundaries` 승자 채택(점수 0.688448, 오탐 12→0, TP 14/14) ·
+  `minimal-context` 하드 게이트 탈락(TP 5/14) · `comment-only` 통과·차점(비채택)
+- 단위 시험 `tests/test_tournament.py` 36건 추가 — 전체 pytest **1,563 passed · 2 skipped** (1,565 수집)
+- `docs/tournament_runner.md` · README 수치·버전 이력 · `scripts/doc_sync_facts.json` 동기화 · VERSION 7.3.0
+
 ## [7.2.0] — 2026-12-21 — Boneh–Shoup 암호 오용 P0 룰 6종(CRYPTO-BS-001~006) · 같은 줄 중복 보고 정리
 
 《A Graduate Course in Applied Cryptography》(Boneh–Shoup, v0.6)의 장·절을 근거로 **암호 오용 P0 룰 6종**을

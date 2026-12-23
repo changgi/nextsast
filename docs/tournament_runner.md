@@ -127,4 +127,27 @@ JSON 에는 기준선·후보별 하드 게이트 결과, 지표(TP/FP/스캔 ms
 | `minimal-context` | 이름이 정확히 `token`·`nonce`·`secret`·`csrf`·`otp`·`sessionId`·`password` 일 때만 보고 | 오탐은 최소지만 실탐 다수 누락 → `golden_tp` 탈락 |
 | `comment-only` | 문맥 정규식 옆에 경계 단어 목록 주석만 추가(동작 변경 없음) | 게이트 통과 · 기준선과 같은 점수 → 차점(비채택) |
 
-<!-- PILOT_RESULT -->
+### 파일럿 실측 결과 (2026-12-23, 커밋 `5bfc2c6` 기준 · 소요 284초 · 작업자 4명)
+
+기준선: `baseline` — TP 14/14(100.0%) · FP 12/12 · 25.839 ms · 점수 0.0
+(기준선은 `baseline_gates: ["golden_tp"]` 로 골든 벤치마크만 돌렸다 — 전체 pytest 1,563 통과·
+`gate_selftest` 4/4·자기탐지 0건은 이 커밋의 전수 검증과 CI 가 확인한다.)
+
+| 후보 | 하드 게이트 | TP 재현율 | FP(오탐) | 스캔 시간 | 점수 | 판정 |
+|---|---|---:|---:|---:|---:|---|
+| `precision-boundaries` | 4/4 통과 | 14/14 (100.0%) | **0/12** | 26.834 ms | **0.688448** | **승자 채택** (1위) |
+| `comment-only` | 4/4 통과 | 14/14 (100.0%) | 12/12 | 25.744 ms | 0.001103 | 통과·차점 (2위, 비채택) |
+| `minimal-context` | 탈락 | 5/14 (35.7%) | 0/12 | – | – | 탈락 (하드 게이트) |
+
+* `precision-boundaries` — 오탐 감소율 1.0(12→0) × 0.7 + 속도 −0.0385 × 0.3 = **0.688448**.
+  속도 점수의 스캔 시간은 병렬 작업이 끝난 뒤 순차 재측정한 중앙값이다(26.834 ms).
+  게이트: `golden_tp` TP 14/14 · `self_scan` 차단 0건 · `gate_selftest` 통과 · `pytest` 1,563 passed·2 skipped.
+* `minimal-context` — 실탐 9건 누락(세션·재설정 코드·토큰 서비스·IV·초대 코드·확인 코드·ticketCode·
+  reservationCode)으로 `golden_tp` 탈락(35.7% < 100%) · 기존 `tests/test_crypto_bs.py` 2건과
+  골든 불변식 시험 1건이 실패해 `pytest` 게이트도 탈락.
+* `comment-only` — 게이트는 모두 통과하고 오탐도 기준선과 같다. 순차 재측정에서 기준선보다
+  0.001103 높은 점수(속도 점수 +0.0037)가 나왔지만 채택 문턱 0.005 에 못 미쳐 비채택.
+
+승자 패치는 `tournament-winner/precision-boundaries` 브랜치(커밋 `16109867bb68`)와
+`tournament/candidates/precision_boundaries.patch` 로 남았고, 모든 임시 worktree 는 정리됐다
+(`worktrees.cleaned: true`, 메인 트리 무변경).
