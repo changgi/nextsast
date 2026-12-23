@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Dict, List
+from typing import Dict, List, Optional
 from enum import Enum
 
 from rules import match_filters
@@ -1349,7 +1349,21 @@ class UltraRulesEngine:
         self.rules = rules or ULTRA_RULES
         self._by_lang: Dict[str, List[UltraRule]] = {}
         self._any_lang: List[UltraRule] = []      # languages 가 없거나 generic 인 룰
+        # 룰·패턴 수가 `re` 내부 캐시(512)를 넘어 파일마다 `re.compile` 이 다시 일어난다.
+        # 패턴 문자열 → 컴파일 결과(None = 컴파일 불가)를 엔진 인스턴스에 캐시한다.
+        self._pat_cache: Dict[str, Optional[re.Pattern]] = {}
         self._index_by_lang()
+
+    def _compiled_pattern(self, pattern: str) -> Optional[re.Pattern]:
+        cache = self._pat_cache
+        if pattern in cache:
+            return cache[pattern]
+        try:
+            rx = re.compile(pattern, re.IGNORECASE | re.MULTILINE)
+        except re.error:
+            rx = None
+        cache[pattern] = rx
+        return rx
 
     def _index_by_lang(self) -> None:
         """룰의 `languages` 대로만 색인한다.
@@ -1380,14 +1394,15 @@ class UltraRulesEngine:
         return out
 
     def scan_text(self, text: str, language: str = "text",
-                  filepath: str = "") -> List[Dict]:
-        """단일 텍스트 스캔"""
+                  filepath: str = "", non_code=None) -> List[Dict]:
+        """단일 텍스트 스캔 — `non_code` 를 주면 주석·docstring 줄 집합을 다시 계산하지 않는다."""
         findings = []
         rules = self.rules_for(language)
         seen_rules = set()
         # 주석·docstring 은 실행되지 않는다 — 룰을 설명하는 문장을 finding 으로 세우지 않는다.
         # (L1 엔진은 처음부터 주석 줄을 건너뛰었는데 Ultra 는 "똑같이 보지 않았다.")
-        non_code = suppression.non_code_lines(text, language)
+        if non_code is None:
+            non_code = suppression.non_code_lines(text, language)
         header_has_file_marker = "nextsast:ignore-file" in "\n".join(
             text.splitlines()[:suppression.FILE_MARKER_WINDOW]).lower()
         for rule in rules:
@@ -1400,8 +1415,11 @@ class UltraRulesEngine:
             filter_names = [n.strip() for n in
                             (getattr(rule, "match_filter", "") or "").split(",") if n.strip()]
             for i, pattern in enumerate(rule.patterns):
+                rx = self._compiled_pattern(pattern)
+                if rx is None:
+                    continue
                 try:
-                    for m in re.finditer(pattern, text, re.IGNORECASE | re.MULTILINE):
+                    for m in rx.finditer(text):
                         line_no = text[:m.start()].count("\n") + 1
                         line_start = text.rfind("\n", 0, m.start()) + 1
                         line_end = text.find("\n", m.start())
@@ -1456,7 +1474,7 @@ class UltraRulesEngine:
         # 같은 룰이 여러 패턴으로 같은 줄을 잡은 경우도 여기서 한 건으로 합쳐진다.
         return overlap_dedupe.dedupe_findings(findings)
 
-    def scan_file(self, filepath: str) -> List[Dict]:
+    def scan_file(self, filepath: str, non_code=None) -> List[Dict]:
         """파일 스캔"""
         try:
             with open(filepath, encoding="utf-8", errors="ignore") as f:
@@ -1464,7 +1482,7 @@ class UltraRulesEngine:
         except OSError:
             return []
         lang = self._detect_language(filepath)
-        return self.scan_text(text, lang, filepath)
+        return self.scan_text(text, lang, filepath, non_code=non_code)
 
     def scan_directory(self, path: str,
                        skip_dirs: List[str] = None) -> List[Dict]:

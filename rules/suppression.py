@@ -105,6 +105,23 @@ def _normalize(language: str) -> str:
     return (language or "").lower().strip()
 
 
+def comment_profile(language: str) -> tuple:
+    """`non_code_lines` 결과를 좌우하는 언어 프로파일 — (주석 스타일, 파이썬 docstring 여부).
+
+    L1·Ultra 엔진이 같은 파일의 non_code 줄 집합을 공유해도 되는지 판단할 때 쓴다.
+    스타일과 docstring 여부가 같으면 `non_code_lines(text, lang)` 는 어느 언어 이름이든
+    같은 결과를 낸다.
+    """
+    lang = _normalize(language)
+    if lang in _HASH_COMMENT_LANGS:
+        style = "hash"
+    elif lang in _SLASH_COMMENT_LANGS:
+        style = "slash"
+    else:
+        style = "none"
+    return style, lang == "python"
+
+
 def comment_start(line: str, language: str) -> Optional[int]:
     """줄 안에서 주석이 시작하는 위치(0-based). 없으면 None.
 

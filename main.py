@@ -11,7 +11,7 @@ from collections import defaultdict
 
 sys.path.insert(0, str(Path(__file__).parent))
 
-from scanner.hybrid_runner import HybridRunner
+from scanner.hybrid_runner import HybridRunner, scan_core
 from compliance.audit_trail import AuditTrail
 from reports.sarif import save_sarif
 from reports.html_report import save_html
@@ -223,6 +223,8 @@ def _add_scan_options(parser, suppress_defaults: bool = False):
     add("--project", default="NextSAST v7.1 Scan")
     add("--auditor", default="nextsast-v7.1")
     add("--max-findings", type=int, default=1000)
+    add("--workers", type=int, default=1,
+        help="파일 단위 멀티프로세스 스캔 워커 수 (기본 1: 순차)")
 
 
 def build_parser()->argparse.ArgumentParser:
@@ -349,22 +351,22 @@ def main()->int:
     import rules.rule_set as rs
     rs.RULE_SET=get_all_rules()
 
-    # L1/L2 하이브리드 스캔
-    runner=HybridRunner(enable_l2=args.enable_l2)
-    raw,_=runner.scan_files(filepaths)
-
-    # v7.0: Ultra Rules Engine 추가 스캔
+    # L1/L2 하이브리드 스캔 + v7.0 Ultra Rules Engine — 핵심 경로 한 곳에서 돈다.
+    # `--workers N` 이면 파일을 N 조각으로 나눠 프로세스 풀에서 스캔하고 단일 워커와
+    # 같은 순서로 병합한다(탐지 결과는 단일 워커와 100% 동일).
+    raw = []
     ultra_findings = []
-    if _ULTRA_AVAILABLE:
-        try:
-            ultra_eng = get_ultra_engine()  # 135개 규칙 / 504패턴
-            for fp in filepaths:
-                ultra_findings.extend(ultra_eng.scan_file(fp))
-            if not args.quiet:
-                print(f"  {C.GREEN}Ultra Rules: {len(ultra_findings)}개 발견 "
-                      f"(89규칙/343패턴){C.RESET}")
-        except Exception as e:
-            logger.warning("Ultra Rules 스캔 실패: %s", e)
+    try:
+        raw, ultra_findings = scan_core(
+            filepaths, workers=getattr(args, "workers", 1),
+            enable_l2=args.enable_l2, use_ultra=_ULTRA_AVAILABLE)
+        if _ULTRA_AVAILABLE and not args.quiet:
+            print(f"  {C.GREEN}Ultra Rules: {len(ultra_findings)}개 발견 "
+                  f"(89규칙/343패턴){C.RESET}")
+    except Exception as e:
+        logger.warning("Ultra Rules 스캔 실패: %s", e)
+        raw, _ = HybridRunner(enable_l2=args.enable_l2).scan_files(filepaths)
+        ultra_findings = []
 
     SEV_MAP={"CRITICAL":0,"HIGH":1,"MEDIUM":2,"LOW":3,"INFO":4}
     min_sev=SEV_MAP[args.severity]

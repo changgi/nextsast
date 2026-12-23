@@ -119,7 +119,7 @@ JSON 에는 기준선·후보별 하드 게이트 결과, 지표(TP/FP/스캔 ms
 ## 실제 3후보 파일럿 — CRYPTO-BS-005 경계 단어
 
 `tournament/pilot_spec.json` 은 실제 저장소에서 전체 하드 게이트(pytest 1,565건 수집·게이트
-자기시험·자기탐지·골든 TP 100%)를 돌리는 파일럿이다.
+자기시험·자기탐지·골든 TP 100%)를 돌리는 파일럿이다. <!-- doc-sync:keep 2026-12-23 파일럿 당시 수집 수 기록 -->
 
 | 후보 | 패치가 하는 일 | 예상 |
 |---|---|---|
@@ -141,7 +141,7 @@ JSON 에는 기준선·후보별 하드 게이트 결과, 지표(TP/FP/스캔 ms
 
 * `precision-boundaries` — 오탐 감소율 1.0(12→0) × 0.7 + 속도 −0.0385 × 0.3 = **0.688448**.
   속도 점수의 스캔 시간은 병렬 작업이 끝난 뒤 순차 재측정한 중앙값이다(26.834 ms).
-  게이트: `golden_tp` TP 14/14 · `self_scan` 차단 0건 · `gate_selftest` 통과 · `pytest` 1,563 passed·2 skipped.
+  게이트: `golden_tp` TP 14/14 · `self_scan` 차단 0건 · `gate_selftest` 통과 · `pytest` 1,563 passed·2 skipped. <!-- doc-sync:keep 2026-12-23 파일럿 당시 pytest 통과 수 기록 -->
 * `minimal-context` — 실탐 9건 누락(세션·재설정 코드·토큰 서비스·IV·초대 코드·확인 코드·ticketCode·
   reservationCode)으로 `golden_tp` 탈락(35.7% < 100%) · 기존 `tests/test_crypto_bs.py` 2건과
   골든 불변식 시험 1건이 실패해 `pytest` 게이트도 탈락.

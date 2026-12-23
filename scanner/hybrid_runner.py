@@ -177,6 +177,27 @@ def _is_comment(line: str, lang: str) -> bool:
     return False
 
 
+# 룰·패턴 수(L1 214 + Ultra 475 …)가 `re` 모듈의 내부 컴파일 캐시(512)를 넘어
+# 파일마다 `re.compile` 이 다시 일어난다. 패턴 문자열 → 컴파일 결과를 모듈 전역에 캐시한다.
+# 컴파일 실패(`re.error`)도 None 으로 캐시해 같은 패턴을 반복해 시도하지 않는다.
+_PATTERN_FLAGS = re.IGNORECASE | re.MULTILINE
+_PATTERN_CACHE: Dict[str, Optional[re.Pattern]] = {}
+
+
+def _compiled_pattern(pattern: str) -> Optional[re.Pattern]:
+    """I/M 플래그 정규식 컴파일 캐시(읽기 전용으로만 쓴다 — `Pattern.search` 는 스레드 안전)."""
+    try:
+        return _PATTERN_CACHE[pattern]
+    except KeyError:
+        pass
+    try:
+        compiled = re.compile(pattern, _PATTERN_FLAGS)
+    except re.error:
+        compiled = None
+    _PATTERN_CACHE[pattern] = compiled
+    return compiled
+
+
 # ─────────────────────────────────────────────────────────────────
 # L1 Engine: 초고속 AST/패턴 기반 (Semgrep 방식)
 # ─────────────────────────────────────────────────────────────────
@@ -193,12 +214,17 @@ class L1Engine:
     def rules_in_effect(self) -> List[Dict]:
         return self.rules if self.rules is not None else active_rules()
 
-    def analyze(self, filepath: str, content: str, language: str) -> List[Finding]:
+    def analyze(self, filepath: str, content: str, language: str,
+                non_code: Optional[set] = None) -> List[Finding]:
         findings = []
         lines = content.splitlines()
         in_tests = is_test_path(filepath)
         # 주석·docstring 은 실행되지 않는다 — 룰 설명을 적어 둔 줄을 취약 코드로 세지 않는다.
-        non_code = suppression.non_code_lines(content, language)
+        # 파일당 한 번만 계산한다(예전에는 룰×패턴×줄마다 `_is_comment` 를 다시 불렀다).
+        if non_code is None:
+            non_code = suppression.non_code_lines(content, language)
+        comment_lines = {i for i, line in enumerate(lines, 1) if _is_comment(line, language)}
+        skip_lines = set(non_code) | comment_lines
         # 파일 머리의 `nextsast:ignore-file` 표시가 있으면 그 룰은 이 파일 전체를 건너뛴다.
         header_has_file_marker = "nextsast:ignore-file" in "\n".join(lines[:suppression.FILE_MARKER_WINDOW]).lower()
 
@@ -230,12 +256,11 @@ class L1Engine:
             filters = match_filters.names_for(rule)
             seen = set()
             for pat in applicable:
-                try:
-                    compiled = re.compile(pat, re.IGNORECASE | re.MULTILINE)
-                except re.error:
+                compiled = _compiled_pattern(pat)
+                if compiled is None:
                     continue
                 for i, line in enumerate(lines, 1):
-                    if i in seen or i in non_code or _is_comment(line, language):
+                    if i in seen or i in skip_lines:
                         continue
                     m = compiled.search(line)
                     if m:
@@ -445,6 +470,25 @@ class HybridRunner:
     def rules_in_effect(self) -> List[Dict]:
         return self.l1.rules_in_effect()
 
+    def _scan_l1_file(self, fp: str):
+        """파일 하나의 L1 스캔 — (언어, 내용, non_code 줄, Finding 목록) 또는 None.
+
+        `scan_files`·`scan_core` 가 같은 파일 읽기·언어 감지·non_code 계산을 공유한다.
+        """
+        lang = _detect_lang(fp)
+        if not lang:
+            return None
+        try:
+            with open(fp, encoding="utf-8", errors="replace") as f:
+                content = f.read()
+        except (IOError, OSError):
+            return None
+        if not content.strip():
+            return None
+        non_code = suppression.non_code_lines(content, lang)
+        findings = self.l1.analyze(fp, content, lang, non_code=non_code)
+        return lang, content, non_code, findings
+
     def scan_files(self, filepaths: List[str]) -> Tuple[List[Dict], Dict]:
         """전체 파일 스캔 → Finding dict 리스트 + 통계"""
         start = time.time()
@@ -453,18 +497,11 @@ class HybridRunner:
 
         # L1 스캔
         for fp in filepaths:
-            lang = _detect_lang(fp)
-            if not lang:
+            scanned = self._scan_l1_file(fp)
+            if scanned is None:
                 continue
-            try:
-                with open(fp, encoding="utf-8", errors="replace") as f:
-                    content = f.read()
-            except (IOError, OSError):
-                continue
-            if not content.strip():
-                continue
+            lang, content, _non_code, findings = scanned
             files_content[fp] = (lang, content)
-            findings = self.l1.analyze(fp, content, lang)
             allfindings.extend(findings)
 
         # L2 심층 테인트 추적
@@ -529,3 +566,139 @@ class HybridRunner:
             "l1_count":         l1_count,
             "l2_count":         l2_count,
         }
+
+
+# ─────────────────────────────────────────────────────────────────
+# 핵심 스캔 경로와 파일 단위 샤딩 멀티프로세스 스캔 (`main.py scan --workers N`)
+# ─────────────────────────────────────────────────────────────────
+def _scan_file_both(fp: str, runner: HybridRunner, eng):
+    """한 파일을 L1 → Ultra 로 스캔해 (L1 finding dict, Ultra finding dict) 를 돌려준다.
+
+    L1 이 계산한 `non_code` 줄 집합을 Ultra 와 공유한다 — 단, Ultra 가 읽는 내용
+    (errors="ignore")이 L1 내용(errors="replace")과 같고 두 엔진의 주석 규칙
+    프로파일이 같을 때만이다. 그 밖에는 Ultra 가 스스로 계산한다(기존과 동일).
+    """
+    l1_findings: List[Dict] = []
+    l1_content = None
+    l1_non_code = None
+    l1_lang = None
+    scanned = runner._scan_l1_file(fp)
+    if scanned is not None:
+        l1_lang, l1_content, l1_non_code, findings = scanned
+        l1_findings = [f.to_dict() for f in findings]
+
+    if eng is None:
+        return l1_findings, []
+
+    # Ultra — UltraRulesEngine.scan_file 과 같은 파일 읽기·언어 감지 경로를 쓴다.
+    try:
+        with open(fp, encoding="utf-8", errors="ignore") as f:
+            text = f.read()
+    except OSError:
+        return l1_findings, []
+    language = eng._detect_language(fp)
+    shared = None
+    if (l1_content is not None and text == l1_content
+            and suppression.comment_profile(l1_lang) == suppression.comment_profile(language)):
+        shared = l1_non_code
+    return l1_findings, eng.scan_text(text, language, fp, non_code=shared)
+
+
+def _l1_sort_dedupe(findings: List[Dict]) -> List[Dict]:
+    """HybridRunner.scan_files 마무리와 같은 순서 — 심각도 안정 정렬 + finding_id 중복 제거."""
+    ordered = sorted(findings, key=lambda x: SEV_ORDER.get(x.get("severity", "MEDIUM"), 5))
+    seen = set()
+    out: List[Dict] = []
+    for f in ordered:
+        fid = f.get("finding_id")
+        if fid in seen:
+            continue
+        seen.add(fid)
+        out.append(f)
+    return out
+
+
+_PARALLEL_RUNNER: Optional[HybridRunner] = None
+_PARALLEL_ULTRA = None
+
+
+def _parallel_worker_init(rules):
+    global _PARALLEL_RUNNER, _PARALLEL_ULTRA
+    if rules is not None:
+        rule_registry.RULE_SET = list(rules)
+    from rules.world_class import get_ultra_engine
+    _PARALLEL_RUNNER = HybridRunner(enable_l2=False)
+    _PARALLEL_ULTRA = get_ultra_engine()
+
+
+def _parallel_scan_shard(shard: List[str]):
+    runner, eng = _PARALLEL_RUNNER, _PARALLEL_ULTRA
+    return [_scan_file_both(fp, runner, eng) for fp in shard]
+
+
+def scan_core(filepaths: List[str], workers: int = 1, enable_l2: bool = False,
+              rules: Optional[List[Dict]] = None, use_ultra: bool = True):
+    """`main.py scan` 핵심 경로 — L1 → (선택) L2 → Ultra → L1 정렬·중복 제거.
+
+    반환: (L1 findings(dict, 정렬·중복제거), Ultra findings(dict, 파일 순서)).
+    `workers > 1` 이면 파일을 N 조각으로 나눠 프로세스 풀에서 스캔한 뒤 원래 파일
+    순서로 이어 붙여, 단일 워커와 탐지 결과·순서가 같게 만든다.
+    """
+    files = list(filepaths)
+    runner = HybridRunner(enable_l2=False)
+    eng = None
+    if use_ultra:
+        from rules.world_class import get_ultra_engine
+        eng = get_ultra_engine()
+
+    w = max(1, int(workers or 1))
+    l1_raw: List[Dict] = []
+    ultra_findings: List[Dict] = []
+    if w > 1 and len(files) > 1:
+        import multiprocessing as mp
+        rule_snapshot = list(rules if rules is not None else active_rules())
+        ctx = mp.get_context("fork") if "fork" in mp.get_all_start_methods() else mp.get_context()
+        chunks = [files[i::w] for i in range(w)]
+        with ctx.Pool(processes=min(w, len(files)), initializer=_parallel_worker_init,
+                      initargs=(rule_snapshot,)) as pool:
+            parts = pool.map(_parallel_scan_shard, chunks)
+        by_index: Dict[int, tuple] = {}
+        for k, part in enumerate(parts):
+            for j, pair in enumerate(part):
+                by_index[k + j * w] = pair
+        for idx in range(len(files)):
+            l1_part, ultra_part = by_index[idx]
+            l1_raw.extend(l1_part)
+            if use_ultra:
+                ultra_findings.extend(ultra_part)
+    else:
+        for fp in files:
+            l1_part, ultra_part = _scan_file_both(fp, runner, eng)
+            l1_raw.extend(l1_part)
+            if use_ultra:
+                ultra_findings.extend(ultra_part)
+
+    # L2 심층 테인트 추적 — 크로스 파일이라 부모 프로세스에서 파일 순서대로 돈다.
+    if enable_l2 and files:
+        files_content: Dict[str, Tuple[str, str]] = {}
+        for fp in files:
+            lang = _detect_lang(fp)
+            if not lang:
+                continue
+            try:
+                with open(fp, encoding="utf-8", errors="replace") as f:
+                    content = f.read()
+            except (IOError, OSError):
+                continue
+            if not content.strip():
+                continue
+            files_content[fp] = (lang, content)
+        if files_content:
+            l2_findings = runner.l2.analyze_project(files_content)
+            l1_positions = {(f["filepath"], f["line"]) for f in l1_raw}
+            for lf in l2_findings:
+                d = lf.to_dict()
+                if (d["filepath"], d["line"]) not in l1_positions:
+                    l1_raw.append(d)
+
+    return _l1_sort_dedupe(l1_raw), ultra_findings

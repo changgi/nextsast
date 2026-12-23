@@ -81,19 +81,14 @@ def run_selfscan(root: pathlib.Path) -> Dict[str, Any]:
     sys.path.insert(0, str(root))
     from rules import rule_set as rs
     from rules.rules_v5 import get_all_rules
-    from rules.world_class import get_ultra_engine
-    from scanner.hybrid_runner import HybridRunner, set_active_rules
+    from scanner.hybrid_runner import scan_core, set_active_rules
 
     files = collect_files(root)
     previous = list(rs.RULE_SET)
     set_active_rules(get_all_rules())
     started = time.perf_counter()
     try:
-        l1_findings, _ = HybridRunner(enable_l2=False).scan_files(files)
-        ultra = get_ultra_engine()
-        ultra_findings: List[Any] = []
-        for fp in files:
-            ultra_findings.extend(ultra.scan_file(fp))
+        l1_findings, ultra_findings = scan_core(files, workers=1)
     finally:
         set_active_rules(previous)
     elapsed = time.perf_counter() - started
