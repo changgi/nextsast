@@ -577,7 +577,7 @@ class TestGoldenCorpus:
         with pytest.raises(OSError):
             load_corpus(tmp_path / "none.json")
 
-    def test_pilot_spec_has_three_candidates_and_patches_apply(self):
+    def test_pilot_spec_has_three_candidates_and_patches_apply(self, tmp_path):
         spec = json.loads(PILOT_SPEC_PATH.read_text(encoding="utf-8"))
         assert len(spec["candidates"]) == 3
         ids = [c["id"] for c in spec["candidates"]]
@@ -585,8 +585,20 @@ class TestGoldenCorpus:
         for cand in spec["candidates"]:
             patch = ROOT / cand["patch"]
             assert patch.is_file(), cand["patch"]
+            # 패치가 건드리는 파일을 HEAD 에서 꺼내 임시 폴더에 둔 뒤 적용 가능 여부를 본다.
+            # (후보 worktree 처럼 이미 패치가 적용된 트리에서도 이 시험이 통과하도록)
+            probe = tmp_path / pathlib.Path(cand["id"]).name
+            probe.mkdir(parents=True, exist_ok=True)
+            for line in patch.read_text(encoding="utf-8").splitlines():
+                if line.startswith("+++ b/"):
+                    rel = line[len("+++ b/"):].strip()
+                    base = _git(ROOT, "show", f"HEAD:{rel}", check=False)
+                    if base.returncode == 0:
+                        target = probe / rel
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_bytes(base.stdout.encode("utf-8"))
             res = subprocess.run(["git", "apply", "--check", str(patch)],
-                                 cwd=str(ROOT), capture_output=True, text=True,
+                                 cwd=str(probe), capture_output=True, text=True,
                                  encoding="utf-8", errors="replace")
             assert res.returncode == 0, f"{cand['id']}: {res.stderr}"
         corpus = load_corpus(ROOT / spec["golden_corpus"]["path"])
