@@ -54,7 +54,7 @@
       "label": "pytest 통과 수",
       "value": "1,579",
       "as_of": "2026-12-23",
-      "source": "python3 -m pytest tests -q — 1,579 passed, 2 skipped (1,581 수집). 2026-12-23 NextSAST 가속 패치(주석·정규식 캐시, --workers 파일 샤딩) + 정합성 시험 16건 추가(1,563 → 1,579)",
+      "source": "python3 -m pytest tests -q — 1,579 passed, 2 skipped (1,581 수집). 2026-12-23 가속 패치(주석·정규식 캐시, --workers 파일 샤딩) + 정합성 시험 16건 추가(1,563 → 1,579)",
       "stale": [
         "1,031",
         "1,032",
