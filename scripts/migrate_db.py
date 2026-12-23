@@ -91,10 +91,10 @@ migrate("Forensic DB 스키마 확인", check_forensic)
 # 6. VERSION 파일 확인
 def check_version():
     v = open("VERSION").read().strip()
-    if v not in ("7.1.0", "7.2.0"):
+    if v not in ("7.1.0", "7.2.0", "7.3.0"):
         raise RuntimeError(f"버전 불일치: {v}")
 
-migrate("VERSION 파일 확인 (7.2.0)", check_version)
+migrate("VERSION 파일 확인 (7.3.0)", check_version)
 
 # 7. 필수 디렉토리
 def ensure_dirs():

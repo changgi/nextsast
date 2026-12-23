@@ -1,0 +1,15 @@
+diff --git a/rules/match_filters.py b/rules/match_filters.py
+index e299027..18a2375 100644
+--- a/rules/match_filters.py
++++ b/rules/match_filters.py
+@@ -1157,6 +1157,10 @@ def crypto_bs_weak_password_hash(line: str, match: Any, ctx: Dict) -> bool:
+ 
+ 
+ # ── CRYPTO-BS-005: 비밀 의존 비암호 난수 ───────────────────────────────────────
++# 2026-12-23 토너먼트 후보 comment-only — 문맥 정규식의 «경계 단어» 목록을 코드 옆에 적어 둔다(동작 변경 없음).
++#   token · nonce · iv · salt · otp · secret · session · csrf · password · *-key · auth · invite ·
++#   coupon · voucher · ticket · captcha · 인증 · 발급 · cert · license · reset · mfa · 2fa · code ·
++#   예약 · booking · reserv · verif
+ _BS_SECRET_RAND_CTX = re.compile(
+     r"(?:\btoken|nonce|\biv\b|\bsalt\b|\botp\b|\bsecret|\bsession|\bcsrf\b|password|passwd|"
+     r"(?:api|secret|private|public|aes|encryption|decryption|hmac|signing|master|cipher|crypto)[_-]?key\b|"

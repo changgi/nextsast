@@ -27,6 +27,8 @@ pytest.xml
 
 # ── NextSAST 결과물 ───────────────────────────────────────────────────────────
 nextsast-results/
+# 병렬 토너먼트 리포트(스크립트가 만드는 생성물 — outputs/tournament_report.json·.md)
+outputs/
 nextsast-iac/
 nextsast-rel/
 nextsast-aibom/

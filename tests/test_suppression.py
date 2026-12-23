@@ -168,7 +168,7 @@ class TestSelfScanCeiling:
 
     # `logs/`·`output/`·`nextsast-results/`: 실행 산출물(.gitignore 대상이라 저장소에는 없다)
     EXCLUDE_DIRS = {"__pycache__", ".git", ".pytest_cache", ".venv", "venv", "node_modules",
-                    "nextsast-results", "logs", "output"}
+                    "nextsast-results", "logs", "output", "outputs"}
     EXCLUDE_PREFIXES = ("rules/", "samples/", "tests/", "data/snippets/")
     EXTS = {".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".go", ".rb", ".php", ".cs",
             ".yml", ".yaml", ".tf", ".json", ".sh"}

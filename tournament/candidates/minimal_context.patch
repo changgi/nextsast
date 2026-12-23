@@ -1,0 +1,18 @@
+diff --git a/rules/match_filters.py b/rules/match_filters.py
+index e299027..f008159 100644
+--- a/rules/match_filters.py
++++ b/rules/match_filters.py
+@@ -1157,11 +1157,9 @@ def crypto_bs_weak_password_hash(line: str, match: Any, ctx: Dict) -> bool:
+ 
+ 
+ # ── CRYPTO-BS-005: 비밀 의존 비암호 난수 ───────────────────────────────────────
++# 2026-12-23 토너먼트 후보 minimal-context — «이름이 딱 비밀 단어일 때만» 남긴다(오탐 최소화 우선).
+ _BS_SECRET_RAND_CTX = re.compile(
+-    r"(?:\btoken|nonce|\biv\b|\bsalt\b|\botp\b|\bsecret|\bsession|\bcsrf\b|password|passwd|"
+-    r"(?:api|secret|private|public|aes|encryption|decryption|hmac|signing|master|cipher|crypto)[_-]?key\b|"
+-    r"\bauth\b|\bauth(?:enticat|oriz)\w*|invit|coupon|voucher|ticket|captcha|인증|발급|"
+-    r"\bcert|license|\breset\b|\bmfa\b|\b2fa\b|\bcode\b|예약|\bbooking\b|\breserv\w*|verif)",
++    r"(?:\btoken\b|\bnonce\b|\bsecret\b|\bcsrf\b|\botp\b|\bsessionId\b|password|passwd)",
+     re.I,
+ )
+ # 암호 헬퍼의 대체 구현(plain-HTTP 데모용 fallback) 문맥 — MEDIUM.

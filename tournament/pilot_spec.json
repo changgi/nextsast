@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "CRYPTO-BS-005 context boundary pilot",
+  "description": "CRYPTO-BS-005(비밀 의존 비암호 난수) 문맥 필터의 경계 단어 오탐 12종을 줄이는 실제 3후보 파일럿. 기준선(HEAD)은 골든 TP 14/14·오탐 12/12 이고, precision-boundaries 가 오탐을 모두 없애며, minimal-context 는 실탐을 놓쳐 하드 게이트에서 탈락, comment-only 는 동작 변경 없이 차점으로 남는다.",
+  "base_ref": "HEAD",
+  "workers": 4,
+  "scoring": {
+    "fp_weight": 0.7,
+    "speed_weight": 0.3,
+    "min_score_delta": 0.005
+  },
+  "golden_corpus": {
+    "path": "samples/tournament/golden_corpus.json",
+    "rounds": 5,
+    "repeats": 5,
+    "min_recall": 1.0,
+    "timeout": 600
+  },
+  "gates": {
+    "pytest": {
+      "command": ["{py}", "-m", "pytest", "tests/", "-q", "-p", "no:cacheprovider"],
+      "timeout": 1800
+    },
+    "gate_selftest": {
+      "command": ["{py}", "scripts/gate_selftest.py"],
+      "timeout": 900
+    },
+    "self_scan": {
+      "timeout": 600
+    }
+  },
+  "winner_branch_prefix": "tournament-winner/",
+  "candidates": [
+    {
+      "id": "precision-boundaries",
+      "description": "경계 단어 오탐 제거 — token/secret/code/ticket/license/cert/reset/reserv/verif 를 비밀 문맥 합성어일 때만 보고, iv 는 파일에 암호 API 가 있을 때만 IV 로 본다.",
+      "patch": "tournament/candidates/precision_boundaries.patch"
+    },
+    {
+      "id": "minimal-context",
+      "description": "최소 문맥 — 이름이 정확히 token·nonce·secret·csrf·otp·sessionId·password 일 때만 보고(오탐은 최소지만 실탐을 놓친다).",
+      "patch": "tournament/candidates/minimal_context.patch"
+    },
+    {
+      "id": "comment-only",
+      "description": "주석만 추가 — 문맥 정규식의 경계 단어 목록을 코드 옆에 적어 둔다(동작 변경 없음).",
+      "patch": "tournament/candidates/comment_only.patch"
+    }
+  ]
+}

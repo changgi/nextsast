@@ -1,0 +1,55 @@
+diff --git a/rules/match_filters.py b/rules/match_filters.py
+index e299027..3813f82 100644
+--- a/rules/match_filters.py
++++ b/rules/match_filters.py
+@@ -1157,11 +1157,26 @@ def crypto_bs_weak_password_hash(line: str, match: Any, ctx: Dict) -> bool:
+ 
+ 
+ # ── CRYPTO-BS-005: 비밀 의존 비암호 난수 ───────────────────────────────────────
++# 2026-12-23 토너먼트 후보 precision-boundaries — 경계 단어 오탐을 좁힌다.
++#   · \btoken → 「token 단독·token_*」만. tokenCount 같은 복합 변수는 제외하고
++#     PascalCase 클래스 이름(TokenService)은 유지한다.
++#   · secret·code·ticket·license·cert·reset·reserv·verif 는 «비밀 문맥 합성어»일 때만.
+ _BS_SECRET_RAND_CTX = re.compile(
+-    r"(?:\btoken|nonce|\biv\b|\bsalt\b|\botp\b|\bsecret|\bsession|\bcsrf\b|password|passwd|"
++    r"(?:\btoken(?=$|[^A-Za-z0-9])|(?-i:\bToken(?=[A-Z]))|\bnonce|"
++    r"\biv\b|\bsalt\b|\botp\b|\bsecret(?=$|[^A-Za-z0-9])|\bsession|\bcsrf\b|password|passwd|"
+     r"(?:api|secret|private|public|aes|encryption|decryption|hmac|signing|master|cipher|crypto)[_-]?key\b|"
+-    r"\bauth\b|\bauth(?:enticat|oriz)\w*|invit|coupon|voucher|ticket|captcha|인증|발급|"
+-    r"\bcert|license|\breset\b|\bmfa\b|\b2fa\b|\bcode\b|예약|\bbooking\b|\breserv\w*|verif)",
++    r"\bauth\b|\bauth(?:enticat|oriz)\w*|invit|\bcoupon\b|\bvoucher\b|"
++    r"\bticket\s*[_-]?(?:id|code|no|number)\b|captcha|인증|발급|"
++    r"\bcertificate\b|\blicense[_-]?key\b|\breset\s*[_-]?(?:code|token|link|key|pin)\b|\bmfa\b|\b2fa\b|"
++    r"(?:otp|verification|verify|auth|reset|invite|confirm|sms|email|backup|recovery|mfa|2fa|one[_-]?time|security|access|activation)[_-]?code\b|"
++    r"예약|\bbooking\b|\breservation\w*|\bverify\b|\bverification\b)",
++    re.I,
++)
++# `iv` 는 암호 IV 와 «상태 변수 iv(interval·independent variable)» 가 같은 이름이다 —
++# 파일에 암호 API 가 있을 때만 IV 문맥으로 본다.
++_BS_IV_WORD = re.compile(r"\biv\b", re.I)
++_BS_CRYPTO_API = re.compile(
++    r"\b(?:createCipheriv|createDecipheriv|createCipher|createHmac|Cipher|getInstance|encrypt|decrypt|crypto)\b",
+     re.I,
+ )
+ # 암호 헬퍼의 대체 구현(plain-HTTP 데모용 fallback) 문맥 — MEDIUM.
+@@ -1184,10 +1199,17 @@ def _bs_decl_window(line: str, ctx: Dict) -> List[str]:
+ 
+ 
+ def _bs_secret_rand_context(line: str, ctx: Dict) -> bool:
+-    if any(_BS_SECRET_RAND_CTX.search(w) for w in _bs_decl_window(line, ctx)):
+-        return True
++    window = _bs_decl_window(line, ctx)
+     base = _path(ctx).rsplit("/", 1)[-1]
+-    return bool(base and _BS_SECRET_RAND_CTX.search(base))
++    if base:
++        window = window + [base]
++    if not any(_BS_SECRET_RAND_CTX.search(w) for w in window):
++        return False
++    stripped = [_BS_IV_WORD.sub(" ", w) for w in window]
++    if (not any(_BS_SECRET_RAND_CTX.search(w) for w in stripped)
++            and not _bs_file_code_has(ctx, _BS_CRYPTO_API.pattern)):
++        return False
++    return True
+ 
+ 
+ def _bs_helper_rand_context(line: str, ctx: Dict) -> bool:

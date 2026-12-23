@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "name": "CRYPTO-BS-005 context-boundary golden corpus",
+  "created": "2026-12-23",
+  "target_rule": "CRYPTO-BS-005",
+  "note": "NextSAST CRYPTO-BS-005(비밀 의존 비암호 난수) 문맥 필터의 오탐/실탐 경계를 고정하는 골든 코퍼스. 240개 저장소 파일럿(2026-12-21)과 CRYPTO-BS-005 필터 보강에서 드러난 경계 단어(tokenCount·secretSanta·license·ticket·code·iv·cert·reset·secretary·verified·reserved·licensed)를 FP 로, 실제 비밀 문맥 14건을 TP 로 둔다. 평가는 rules.world_class.get_ultra_engine().scan_text 로 항목을 그대로 스캔해 target_rule 보고 여부만 센다.",
+  "items": [
+    {
+      "id": "tp-01-session",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/server/auth.js",
+      "why": "세션 식별자를 Math.random 으로 발급 — 세션 예측 가능(세션 고정·탈취)",
+      "code": "function issueSession() {\n  const session = Math.random().toString(36).slice(2);\n  return session;\n}\n"
+    },
+    {
+      "id": "tp-02-reset-code",
+      "label": "TP",
+      "language": "python",
+      "path": "app/accounts/reset_flow.py",
+      "why": "비밀번호 재설정 코드를 random.randint 로 생성",
+      "code": "import random\ndef make_reset_code():\n    code = str(random.randint(100000, 999999))\n    return code\n"
+    },
+    {
+      "id": "tp-03-otp",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/mfa/otp.js",
+      "why": "OTP 인증 번호를 Math.random 으로 생성",
+      "code": "export function createOtp() {\n  const otp = Math.floor(Math.random() * 900000) + 100000;\n  return otp;\n}\n"
+    },
+    {
+      "id": "tp-04-nonce",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/crypto/nonce.js",
+      "why": "암호 프로토콜 nonce 를 Math.random 으로 생성",
+      "code": "const nonce = Math.random().toString(16).slice(2);\n"
+    },
+    {
+      "id": "tp-05-token-service-filename",
+      "label": "TP",
+      "language": "python",
+      "path": "app/api/token_service.py",
+      "why": "토큰 발급 모듈 파일명(token_service.py) 문맥 — 난수 선택을 random.choices 로",
+      "code": "import random\ndef issue():\n    return random.choices('abcdef0123456789', k=32)\n"
+    },
+    {
+      "id": "tp-06-java-otp",
+      "label": "TP",
+      "language": "java",
+      "path": "src/main/java/otp/SmsService.java",
+      "why": "문자 SMS OTP 를 java.util.Random 으로 발급",
+      "code": "class SmsService {\n  String nextOtp() {\n    int otp = new java.util.Random().nextInt(999999);\n    return String.valueOf(otp);\n  }\n}\n"
+    },
+    {
+      "id": "tp-07-csrf-filename",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/security/csrf.js",
+      "why": "CSRF 토큰을 Math.random 으로 생성(csrf 파일명 문맥 + csrfToken 지역 변수)",
+      "code": "export function makeCsrf() {\n  const csrfToken = Math.random().toString(36).slice(2);\n  return csrfToken;\n}\n"
+    },
+    {
+      "id": "tp-08-iv-cipher",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/crypto/iv.js",
+      "why": "AES-CBC IV 를 Math.random 으로 만들고 createCipheriv 에 그대로 넘긴다(암호 API 문맥)",
+      "code": "function encrypt(key, data) {\n  const iv = Math.random().toString(16).slice(2, 18);\n  const cipher = createCipheriv('aes-256-cbc', key, iv);\n  return cipher.update(data);\n}\n"
+    },
+    {
+      "id": "tp-09-invite-code",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/invites/invite.js",
+      "why": "초대 코드를 Math.random 으로 발급",
+      "code": "function newInviteCode() {\n  const inviteCode = Math.random().toString(36).slice(2, 8);\n  return inviteCode;\n}\n"
+    },
+    {
+      "id": "tp-10-salt",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/auth/password.js",
+      "why": "비밀번호 salt 를 Math.random 으로 생성",
+      "code": "function makeSalt() {\n  const salt = Math.random().toString(36).slice(2);\n  return salt;\n}\n"
+    },
+    {
+      "id": "tp-11-verification-code-py",
+      "label": "TP",
+      "language": "python",
+      "path": "app/api/login.py",
+      "why": "본인확인 코드를 random.randrange 로 발급",
+      "code": "import random\ndef make_verification_code():\n    return random.randrange(100000, 999999)\n"
+    },
+    {
+      "id": "tp-12-verification-code-js",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/auth/verificationCode.js",
+      "why": "verificationCode 발급에 Math.random 사용(CamelCase 합성어)",
+      "code": "export function sendVerification() {\n  const verificationCode = Math.floor(Math.random() * 1000000);\n  return verificationCode;\n}\n"
+    },
+    {
+      "id": "tp-13-ticket-code",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/tickets/ticketCode.js",
+      "why": "입장 ticketCode 를 Math.random 으로 발급(ticketCode 합성어)",
+      "code": "export function issueTicketCode() {\n  const ticketCode = Math.floor(Math.random() * 900000);\n  return ticketCode;\n}\n"
+    },
+    {
+      "id": "tp-14-reservation-code",
+      "label": "TP",
+      "language": "javascript",
+      "path": "src/booking/reservation.js",
+      "why": "예약 확인 코드를 Math.random 으로 발급(reservation 문맥)",
+      "code": "function makeReservationCode() {\n  const reservationCode = Math.floor(Math.random() * 1000000);\n  return reservationCode;\n}\n"
+    },
+    {
+      "id": "fp-01-token-count",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/ui/tokens.js",
+      "why": "LLM 토큰 수 추정(tokenCount) — tokenCount 는 토큰이 아니라 개수 변수",
+      "code": "function estimateCost(promptChars) {\n  const tokenCount = Math.floor(Math.random() * 10) + 40;\n  return tokenCount;\n}\n"
+    },
+    {
+      "id": "fp-02-secret-santa",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/demo/santa.js",
+      "why": "비밀 산타 뽑기(secretSanta) — 사람 이름 무작위 선택",
+      "code": "function pickSecretSanta(names) {\n  const secretSanta = names[Math.floor(Math.random() * names.length)];\n  return secretSanta;\n}\n"
+    },
+    {
+      "id": "fp-03-license-plate",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/demo/plate.js",
+      "why": "번호판 표본 생성(license) — 자격증명·비밀 아님",
+      "code": "function samplePlate() {\n  const license = 'AB-' + Math.floor(Math.random() * 9000 + 1000);\n  return license;\n}\n"
+    },
+    {
+      "id": "fp-04-support-ticket",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/demo/support.js",
+      "why": "지원 티켓 번호 표본(ticket) — 비밀이 아닌 표시용 번호",
+      "code": "function demoSupportTicket() {\n  const ticket = Math.floor(Math.random() * 1000);\n  return ticket;\n}\n"
+    },
+    {
+      "id": "fp-05-hex-color-code",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/ui/hex.js",
+      "why": "16진수 색상 코드(code) — UI 색상값",
+      "code": "function randomHex() {\n  const code = Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, '0');\n  return '#' + code;\n}\n"
+    },
+    {
+      "id": "fp-06-iv-variable-interval",
+      "label": "FP",
+      "language": "python",
+      "path": "sim/plot.py",
+      "why": "시뮬레이션의 상태 변수 iv(independent variable/interval) — 암호 API 가 없는 파일",
+      "code": "import random\ndef sample_interval():\n    iv = random.random()\n    return iv\n"
+    },
+    {
+      "id": "fp-07-cert-demo-badge",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/demo/cert.js",
+      "why": "데모 배지 접두사(eval cert) — 인증서가 아니라 화면 표본 문자열",
+      "code": "function sampleBadge() {\n  const cert = 'DEMO-' + Math.floor(Math.random() * 100);\n  return cert;\n}\n"
+    },
+    {
+      "id": "fp-08-reset-flag",
+      "label": "FP",
+      "language": "python",
+      "path": "sim/monte.py",
+      "why": "시뮬레이션의 리셋 플래그(reset) — 재설정 코드·토큰이 아님",
+      "code": "import random\ndef trial():\n    reset = random.random() < 0.5\n    return reset\n"
+    },
+    {
+      "id": "fp-09-secretary",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/demo/secretary.js",
+      "why": "모의 비서 뽑기(secretary) — secret 단어의 일부일 뿐",
+      "code": "function pickSecretary(names) {\n  const secretary = names[Math.floor(Math.random() * names.length)];\n  return secretary;\n}\n"
+    },
+    {
+      "id": "fp-10-verified-flag",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/demo/verifyFlag.js",
+      "why": "모의 게이트의 verified 불리언 — 인증 코드·비밀이 아님",
+      "code": "function mockGate() {\n  const verified = Math.random() > 0.5;\n  return verified;\n}\n"
+    },
+    {
+      "id": "fp-11-reserved-flag",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/sim/seat.js",
+      "why": "좌석 모의의 reserved 불리언 — 예약 코드가 아님",
+      "code": "function sampleSeat() {\n  const reserved = Math.random() < 0.2;\n  return reserved;\n}\n"
+    },
+    {
+      "id": "fp-12-licensed-flag",
+      "label": "FP",
+      "language": "javascript",
+      "path": "web/demo/dealer.js",
+      "why": "모의 딜러의 licensed 불리언 — license key 가 아님",
+      "code": "function sampleDealer() {\n  const licensed = Math.random() > 0.5;\n  return licensed;\n}\n"
+    }
+  ]
+}
