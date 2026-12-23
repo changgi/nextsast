@@ -623,24 +623,58 @@ class TestGoldenCorpus:
         ids = [c["id"] for c in spec["candidates"]]
         assert len(ids) == len(set(ids))
         for cand in spec["candidates"]:
-            patch = ROOT / cand["patch"]
-            assert patch.is_file(), cand["patch"]
-            # 패치가 건드리는 파일을 HEAD 에서 꺼내 임시 폴더에 둔 뒤 적용 가능 여부를 본다.
-            # (후보 worktree 처럼 이미 패치가 적용된 트리에서도 이 시험이 통과하도록)
-            probe = tmp_path / pathlib.Path(cand["id"]).name
+            assert (ROOT / cand["patch"]).is_file(), cand["patch"]
+
+        def patch_files(patch):
+            return [line[len("+++ b/"):].strip()
+                    for line in patch.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("+++ b/")]
+
+        def probe_for(name, contents):
+            probe = tmp_path / name
             probe.mkdir(parents=True, exist_ok=True)
-            for line in patch.read_text(encoding="utf-8").splitlines():
-                if line.startswith("+++ b/"):
-                    rel = line[len("+++ b/"):].strip()
-                    base = _git(ROOT, "show", f"HEAD:{rel}", check=False)
-                    if base.returncode == 0:
-                        target = probe / rel
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        target.write_bytes(base.stdout.encode("utf-8"))
-            res = subprocess.run(["git", "apply", "--check", str(patch)],
-                                 cwd=str(probe), capture_output=True, text=True,
-                                 encoding="utf-8", errors="replace")
+            for rel, content in contents.items():
+                target = probe / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(content)
+            return probe
+
+        def apply_check(patch, cwd, reverse=False):
+            cmd = ["git", "apply", "--check"] + (["--reverse"] if reverse else []) + [str(patch)]
+            return subprocess.run(cmd, cwd=str(cwd), capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace")
+
+        # 패치가 건드리는 파일을 HEAD 에서 꺼내 둔다.
+        head = {}
+        for cand in spec["candidates"]:
+            for rel in patch_files(ROOT / cand["patch"]):
+                if rel not in head:
+                    shown = _git(ROOT, "show", f"HEAD:{rel}", check=False)
+                    head[rel] = shown.stdout.encode("utf-8") if shown.returncode == 0 else None
+
+        # 승자 패치가 main 에 이미 반영됐다면 HEAD 에 역방향으로 적용해 «기준본»을 되돌린다.
+        # (후보 worktree 처럼 아직 반영 전인 트리에서는 기준본이 곧 HEAD 다.)
+        baseline = dict(head)
+        for cand in spec["candidates"]:
+            patch = ROOT / cand["patch"]
+            contents = {rel: head[rel] for rel in patch_files(patch) if head.get(rel) is not None}
+            probe = probe_for(f"revert-{pathlib.Path(cand['id']).name}", contents)
+            if apply_check(patch, probe, reverse=True).returncode != 0:
+                continue
+            res = subprocess.run(["git", "apply", "--reverse", str(patch)], cwd=str(probe),
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace")
             assert res.returncode == 0, f"{cand['id']}: {res.stderr}"
+            for rel in contents:
+                baseline[rel] = (probe / rel).read_bytes()
+
+        # 모든 후보 패치가 기준본에 적용되는지 확인한다.
+        for cand in spec["candidates"]:
+            patch = ROOT / cand["patch"]
+            contents = {rel: baseline[rel] for rel in patch_files(patch) if baseline.get(rel) is not None}
+            probe = probe_for(pathlib.Path(cand["id"]).name, contents)
+            res = apply_check(patch, probe)
+            assert res.returncode == 0, f"{cand['id']}: {res.stderr}"
+
         corpus = load_corpus(ROOT / spec["golden_corpus"]["path"])
         assert corpus["target_rule"] == "CRYPTO-BS-005"
         assert spec["golden_corpus"]["min_recall"] == 1.0
