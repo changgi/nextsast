@@ -151,3 +151,6 @@ JSON 에는 기준선·후보별 하드 게이트 결과, 지표(TP/FP/스캔 ms
 승자 패치는 `tournament-winner/precision-boundaries` 브랜치(커밋 `16109867bb68`)와
 `tournament/candidates/precision_boundaries.patch` 로 남았고, 모든 임시 worktree 는 정리됐다
 (`worktrees.cleaned: true`, 메인 트리 무변경).
+
+2026-12-23 커밋 `448b29e` 에서 이 승자 패치를 `main` 에 반영했다 — 골든 코퍼스 TP 14/14 · FP 0/12 ·
+`pytest` 1,563 passed · 2 skipped · `gate_selftest` 4/4 · 자기탐지 차단 0건 · `verify_doc_sync --gate` 어긋남 0.

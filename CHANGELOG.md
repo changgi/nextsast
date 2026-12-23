@@ -21,6 +21,7 @@
 - 골든 코퍼스 `samples/tournament/golden_corpus.json` — CRYPTO-BS-005 문맥 경계 TP 14 · FP 12
 - 실제 3후보 파일럿(`tournament/pilot_spec.json`): `precision-boundaries` 승자 채택(점수 0.688448, 오탐 12→0, TP 14/14) ·
   `minimal-context` 하드 게이트 탈락(TP 5/14) · `comment-only` 통과·차점(비채택)
+- `448b29e` — `precision-boundaries` 승자 패치를 `main` 에 반영(골든 TP 14/14 · FP 0/12). 승자 패치가 main 에 반영된 뒤에도 후보 패치 적용 시험이 통과하도록 `tests/test_tournament.py` 가 승자 패치를 되돌린 기준본에 대조
 - 단위 시험 `tests/test_tournament.py` 36건 추가 — 전체 pytest **1,563 passed · 2 skipped** (1,565 수집)
 - `docs/tournament_runner.md` · README 수치·버전 이력 · `scripts/doc_sync_facts.json` 동기화 · VERSION 7.3.0
 
