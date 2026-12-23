@@ -4,10 +4,10 @@
 
 **누가 왜 쓰나** — 보안 담당자가 릴리스 전에 코드를 손으로 훑는 대신, **24개 언어를 한 번에 훑어**
 CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관리교육센터 실무용으로 시작해 지금은
-공개 저장소(룰 160 · API 213 · 테스트 1,560)로 서 있습니다.
+공개 저장소(룰 160 · API 213 · 테스트 1,563)로 서 있습니다.
 **성분(어떻게 쟀나)** 은 바로 아래 「검증」과 문서 맨 아래 「성분 — 이 숫자는 어떻게 쟀나」에 있습니다.
 
-**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 160개 · HTTP API 213개 · WebSocket 2개 · AI 에이전트 21개 · 테스트 1,560 통과(2 스킵).
+**정적 애플리케이션 보안 테스팅(SAST) 플랫폼.** Ultra Rule 160개 · HTTP API 213개 · WebSocket 2개 · AI 에이전트 21개 · 테스트 1,563 통과(2 스킵).
 원래 국가기록원 기록관리교육센터 실무용으로 개발된 뒤 v7.1까지 확장되었습니다.
 
 ## 아카이브 정보
@@ -28,7 +28,7 @@ CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관�
 | 코드 최대 모듈 | `api/api_server.py` 206KB (FastAPI + WebSocket, HTTP 213 + WS 2) |
 | SAST 룰 | Ultra 141(엔진 61 + 확장 28 + part3 46 + crypto_bs 6) + 멀티언어 19 = **160** (24개 언어) |
 | AI 에이전트 | 21개 (A1~A21, A19 = Claude API Guardian) |
-| 테스트 | 1,560 passed / 0 failed / 2 skipped (2026-12-23 실측, 1,562 수집) |
+| 테스트 | 1,563 passed / 0 failed / 2 skipped (2026-12-23 실측, 1,565 수집) |
 | CVE 소스 | 8개 통합 (NVD·CISA KEV·CIRCL·KISA KNVD·CVE.org·OSV·CVEDetails·Snyk) |
 | 컴플라이언스 | ISMS-P 2023 99개 통제 · KISA 가이드 17개 · SARIF 2.1.0 · VEX CycloneDX 1.6 |
 
@@ -38,8 +38,8 @@ CRITICAL 취약점이 있으면 CI 를 멈춥니다. 국가기록원 기록관�
 불러 세고, `pytest --collect-only` 로 수집 수를, `api/api_server.py` 에서 엔드포인트를 센다.
 
 ```bash
-python3 scripts/measure_facts.py            # 룰 160(Ultra 61+28+46+6 · 멀티언어 19) · 1,562 수집 · HTTP 213 · WS 2
-python3 -m pytest tests -q                  # 1,560 passed, 2 skipped
+python3 scripts/measure_facts.py            # 룰 160(Ultra 61+28+46+6 · 멀티언어 19) · 1,565 수집 · HTTP 213 · WS 2
+python3 -m pytest tests -q                  # 1,563 passed, 2 skipped
 python3 scripts/gate_selftest.py            # 게이트 자기시험 — 결함을 넣어 실제로 멈추는지(4케이스)
 python3 scripts/verify_doc_sync.py --gate   # 문서–코드 수치 동기화(지난 값 1,031·1,032·룰 171 이 남으면 실패)
 ```
@@ -67,7 +67,7 @@ python3 scripts/verify_doc_sync.py --gate   # 문서–코드 수치 동기화(�
 ├── sbom/ · aibom/ · vex/ · sca/       # SBOM·AI-BOM·VEX
 ├── dashboard/ · reports/ · tools/ · scripts/ · utils/
 ├── tournament/            # 병렬 토너먼트 러너(후보 worktree 평가·하드 게이트·자동 승자 채택)
-├── tests/                 # pytest 1,562 수집 (최종 1,560 passed · 2 skipped)
+├── tests/                 # pytest 1,565 수집 (최종 1,563 passed · 2 skipped)
 ├── samples/               # 취약 코드 샘플 (스캐너 자체 검증용, 가짜 키)
 ├── logs/                  # 실행 시 생성되는 DEMO 로그 (git 미추적)
 ├── ci/github-workflows/   # security-scan·nextsast 워크플로 원본 (ci.yml 은 .github 에서 활성)
@@ -179,7 +179,7 @@ docker compose up -d
 | 지원 언어 | 24개 | Python·Java·Kotlin·Swift·Rust·TypeScript·R 등 |
 | API 엔드포인트 | 213개 | FastAPI + WebSocket |
 | AI 에이전트 | 21개 (A1~A21) | A19: Claude API Guardian |
-| 테스트 | 1,560 passed, 0 failed, 2 skipped ✅ (semgrep·safety 미설치) | pytest |
+| 테스트 | 1,563 passed, 0 failed, 2 skipped ✅ (semgrep·safety 미설치) | pytest |
 | CVE 소스 | 8개 통합 | NVD·CISA·CIRCL·KISA·CVE.org·OSV·CVEDetails·Snyk |
 | 역사 DB | CWE 9년·OWASP 9판본·ISMS-P 9개정 | 2003~2026 |
 | ISMS-P 2023 | 99개 통제 기준 | [isms.kisa.or.kr](https://isms.kisa.or.kr) |
@@ -377,7 +377,7 @@ python3 scripts/run_tournament.py --spec tournament/pilot_spec.json --apply   # 
 | 성분 | 지금 값 | 재는 것 | 명령 |
 |---|---|---|---|
 | SAST 룰 | **160** (Ultra 141 = 엔진 61+확장 28+part3 46+crypto_bs 6 · 멀티언어 19) | 룰 모듈을 실제로 불러 센다(옛 커밋 메시지의 171 은 근거를 찾지 못했다) | `python3 scripts/measure_facts.py` |
-| pytest | **1,560 passed · 2 skipped** (1,562 수집) | 실제 실행 | `python3 -m pytest tests -q` |
+| pytest | **1,563 passed · 2 skipped** (1,565 수집) | 실제 실행 | `python3 -m pytest tests -q` |
 | HTTP·WS 엔드포인트 | **213 · 2** | `api/api_server.py` 에서 센다 | `python3 scripts/measure_facts.py` |
 | 게이트 자기시험 | **4/4** | 룰 심각도·모듈 삭제·bandit 대체 실행을 일부러 깨서 게이트가 멈추는가 | `python3 scripts/gate_selftest.py` |
 | 문서–코드 수치 동기화 | **어긋남 0** | 지난 표기(옛 테스트 수·옛 룰 수)가 현재 주장으로 남아 있으면 실패 | `python3 scripts/verify_doc_sync.py --gate` |

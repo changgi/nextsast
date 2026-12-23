@@ -94,10 +94,18 @@ def _gate(gate_id: str, passed: bool, detail: str, run: Dict[str, Any]) -> Dict[
 
 
 def run_benchmark_gate(worktree: pathlib.Path, corpus_cfg: Dict[str, Any],
-                       python: str, scratch: pathlib.Path) -> tuple[Dict[str, Any], Dict[str, Any] | None]:
+                       python: str, scratch: pathlib.Path,
+                       rounds: int | None = None,
+                       repeats: int | None = None) -> tuple[Dict[str, Any], Dict[str, Any] | None]:
+    """골든 코퍼스 검출 게이트(TP 재현율·FP).
+
+    게이트 단계에서는 검출만 보므로 `rounds=1, repeats=1` 로 빠르게 돌린다.
+    속도 점수에 쓰는 스캔 시간(ms)은 병렬 작업이 끝난 뒤 `run_timing_pass` 로
+    한 후보씩 순차로 다시 잰다(병렬 부하 노이즈 제거).
+    """
     corpus_rel = corpus_cfg["path"]
-    rounds = int(corpus_cfg.get("rounds", 5))
-    repeats = int(corpus_cfg.get("repeats", 5))
+    rounds = int(rounds if rounds is not None else corpus_cfg.get("rounds", 5))
+    repeats = int(repeats if repeats is not None else corpus_cfg.get("repeats", 5))
     timeout = int(corpus_cfg.get("timeout", 600))
     min_recall = float(corpus_cfg.get("min_recall", 1.0))
     bench_json = scratch / "benchmark.json"
@@ -120,18 +128,42 @@ def run_benchmark_gate(worktree: pathlib.Path, corpus_cfg: Dict[str, Any],
     passed = run["exit_code"] == 0 and recall >= min_recall - 1e-9
     detail = (f"TP {metrics.get('tp_detected')}/{metrics.get('tp_total')} "
               f"(recall {recall * 100:.1f}%, 기준 {min_recall * 100:.1f}%) · "
-              f"FP {metrics.get('fp_flagged')}/{metrics.get('fp_total')} · "
-              f"스캔 {metrics.get('scan_ms')} ms")
+              f"FP {metrics.get('fp_flagged')}/{metrics.get('fp_total')}")
     if metrics.get("tp_missed"):
         detail += " · 누락: " + ", ".join(metrics["tp_missed"][:6])
     gate = _gate("golden_tp", passed, detail, run)
     gate["metrics_summary"] = {
         "recall": recall, "tp_detected": metrics.get("tp_detected"),
         "tp_total": metrics.get("tp_total"), "fp_flagged": metrics.get("fp_flagged"),
-        "fp_total": metrics.get("fp_total"), "scan_ms": metrics.get("scan_ms"),
-        "tp_missed": metrics.get("tp_missed", []),
+        "fp_total": metrics.get("fp_total"), "tp_missed": metrics.get("tp_missed", []),
     }
     return gate, metrics
+
+
+def run_timing_pass(worktree: pathlib.Path, corpus_cfg: Dict[str, Any],
+                    python: str) -> Dict[str, Any] | None:
+    """스캔 소요시간(ms)을 후보별로 **순차 재측정**한다 — 병렬 부하 노이즈 제거.
+
+    다른 평가 작업이 모두 끝난 뒤 한 번에 하나씩 돌려 코퍼스 1패스 중상값(ms)을 잡는다.
+    """
+    rounds = int(corpus_cfg.get("rounds", 5))
+    repeats = int(corpus_cfg.get("repeats", 5))
+    timeout = int(corpus_cfg.get("timeout", 600))
+    out_json = pathlib.Path(worktree).parent / (pathlib.Path(worktree).name + ".timing.json")
+    argv = [python, "-m", "tournament.benchmark", "--corpus", corpus_cfg["path"],
+            "--json", str(out_json), "--rounds", str(rounds), "--repeats", str(repeats)]
+    run = run_command(argv, worktree, timeout)
+    try:
+        if run["exit_code"] == 0 and out_json.is_file():
+            return json.loads(out_json.read_text(encoding="utf-8"))
+        return None
+    except (OSError, json.JSONDecodeError):
+        return None
+    finally:
+        try:
+            out_json.unlink()
+        except OSError:
+            pass
 
 
 def run_self_scan_gate(worktree: pathlib.Path, gate_cfg: Dict[str, Any],
@@ -167,31 +199,49 @@ def run_command_gate(gate_id: str, gate_cfg: Dict[str, Any], worktree: pathlib.P
 
 
 def evaluate_candidate(worktree: pathlib.Path, spec: Dict[str, Any],
-                       python: str) -> Dict[str, Any]:
-    """후보 worktree 하나에서 모든 하드 게이트를 돌려 결과 묶음을 돌려준다.
+                       python: str, gate_ids: List[str] | None = None) -> Dict[str, Any]:
+    """후보 worktree 하나에서 하드 게이트를 돌려 결과 묶음을 돌려준다.
 
+    `gate_ids` 를 주면 그 게이트만 돌린다(기본: GATE_ORDER 전부).
     `gate_selftest` 는 일부러 파일을 망가뜨렸다 되돌리므로 **혼자 먼저** 돌린다.
-    나머지 셋(golden_tp·self_scan·pytest)은 읽기만 하므로 동시에 돌려 시간을 줄인다.
+    나머지(golden_tp·self_scan·pytest)은 읽기만 하므로 동시에 돌려 시간을 줄인다.
     scratch 디렉터리는 후보별 임시 폴더(게이트 산출 JSON) — 끝나면 지운다.
     """
     gates_cfg = spec.get("gates", {})
     corpus_cfg = spec["golden_corpus"]
+    wanted = [g for g in (gate_ids if gate_ids else GATE_ORDER) if g in GATE_ORDER]
+    if not wanted:
+        raise ValueError(f"실행할 게이트가 없다: {gate_ids!r}")
     scratch = pathlib.Path(worktree).parent / (pathlib.Path(worktree).name + ".scratch")
     scratch.mkdir(parents=True, exist_ok=True)
     gate_results: List[Dict[str, Any]] = []
     metrics: Dict[str, Any] | None = None
     try:
-        selftest_gate = run_command_gate("gate_selftest", gates_cfg["gate_selftest"], worktree, python)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-            f_bench = pool.submit(run_benchmark_gate, worktree, corpus_cfg, python, scratch)
-            f_self = pool.submit(run_self_scan_gate, worktree, gates_cfg.get("self_scan", {}), python, scratch)
-            f_pytest = pool.submit(run_command_gate, "pytest", gates_cfg["pytest"], worktree, python)
-            bench_gate, metrics = f_bench.result()
-            self_gate = f_self.result()
-            pytest_gate = f_pytest.result()
-        by_id = {"golden_tp": bench_gate, "self_scan": self_gate,
-                 "gate_selftest": selftest_gate, "pytest": pytest_gate}
-        gate_results = [by_id[gate_id] for gate_id in GATE_ORDER]
+        by_id: Dict[str, Any] = {}
+        if "gate_selftest" in wanted:
+            by_id["gate_selftest"] = run_command_gate(
+                "gate_selftest", gates_cfg["gate_selftest"], worktree, python)
+        parallel_ids = [g for g in wanted if g != "gate_selftest"]
+        if parallel_ids:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=len(parallel_ids)) as pool:
+                futures: Dict[str, concurrent.futures.Future] = {}
+                if "golden_tp" in parallel_ids:
+                    # 게이트는 검출만 본다 — 속도(ms)는 뒤의 순차 재측정 패스가 잰다.
+                    futures["golden_tp"] = pool.submit(
+                        run_benchmark_gate, worktree, corpus_cfg, python, scratch, 1, 1)
+                if "self_scan" in parallel_ids:
+                    futures["self_scan"] = pool.submit(
+                        run_self_scan_gate, worktree, gates_cfg.get("self_scan", {}), python, scratch)
+                if "pytest" in parallel_ids:
+                    futures["pytest"] = pool.submit(
+                        run_command_gate, "pytest", gates_cfg["pytest"], worktree, python)
+                for gate_id, future in futures.items():
+                    outcome = future.result()
+                    if gate_id == "golden_tp":
+                        by_id["golden_tp"], metrics = outcome
+                    else:
+                        by_id[gate_id] = outcome
+        gate_results = [by_id[g] for g in wanted if g in by_id]
     finally:
         shutil.rmtree(scratch, ignore_errors=True)
 

@@ -33,6 +33,7 @@ python3 scripts/run_tournament.py --spec tournament/pilot_spec.json --apply
   "name": "CRYPTO-BS-005 context boundary pilot",
   "base_ref": "HEAD",
   "workers": 4,
+  "baseline_gates": ["golden_tp"],
   "scoring": { "fp_weight": 0.7, "speed_weight": 0.3, "min_score_delta": 0.005 },
   "golden_corpus": { "path": "samples/tournament/golden_corpus.json",
                      "rounds": 5, "repeats": 5, "min_recall": 1.0, "timeout": 600 },
@@ -50,6 +51,9 @@ python3 scripts/run_tournament.py --spec tournament/pilot_spec.json --apply
 
 `{py}` 는 지금 실행 중인 파이썬(`sys.executable`)으로 치환된다. 후보마다 `patch`(기준선 대비
 unified diff)를 둘 수 있고, 패치가 적용되지 않는 후보는 `patch_apply_failed` 로 탈락한다.
+`baseline_gates` 는 기준선에 돌릴 게이트 목록이다(생략하면 기준선도 전 게이트 실행).
+기준선은 후보가 아니므로, 파일럿에서는 시간을 아끼려 `["golden_tp"]` 만 돌리고 기준선이
+초록인 상태(전체 pytest·gate_selftest·자기탐지)는 별도 전수 검증과 CI 가 확인한다.
 
 ## 하드 게이트 — 하나라도 실패하면 채점 대상에서 빠진다
 
@@ -62,6 +66,8 @@ unified diff)를 둘 수 있고, 패치가 적용되지 않는 후보는 `patch_
 
 각 게이트는 후보 worktree 안에서 별도 프로세스로 돌기 때문에 후보끼리·기준선과 서로
 간섭하지 않는다. 모든 게이트 결과(통과 여부·종료코드·소요 시간·출력 꼬리)는 리포트에 남는다.
+게이트 단계의 `golden_tp` 는 검출만 보므로 `rounds=1, repeats=1` 로 빠르게 돌리고,
+속도 점수의 스캔 시간(ms)은 병렬 작업이 모두 끝난 뒤 후보별로 **순차 재측정**한다(아래).
 
 ## 목적함수 — 하드 게이트를 통과한 후보만 채점
 
@@ -73,8 +79,9 @@ unified diff)를 둘 수 있고, 패치가 적용되지 않는 후보는 `patch_
 ```
 
 * FP 는 골든 코퍼스의 FP 항목 중 대상 룰(`target_rule`, CRYPTO-BS-005)을 보고한 개수다.
-* 스캔 시간은 후보 worktree 에서 코퍼스 전체를 워밍업 뒤 `rounds` 회 × `repeats` 패스로
-  훑어 **중앙값(ms)** 을 쓴다.
+* 스캔 시간은 코퍼스 전체 1패스의 중앙값(ms)이다. 병렬 게이트가 끝난 뒤 **다른 작업이 없는
+  상태에서 한 후보씩 순차로** `rounds` 회 × `repeats` 패스 재측정해 병렬 부하 노이즈를 뺀다
+  (`tournament.benchmark`, `scan_ms_source: sequential_timing_pass`).
 * 기준선은 자기 자신과 비교하므로 항상 0.0점이다.
 
 ### 승자 규칙
@@ -111,7 +118,7 @@ JSON 에는 기준선·후보별 하드 게이트 결과, 지표(TP/FP/스캔 ms
 
 ## 실제 3후보 파일럿 — CRYPTO-BS-005 경계 단어
 
-`tournament/pilot_spec.json` 은 실제 저장소에서 전체 하드 게이트(pytest 1,562건 수집·게이트
+`tournament/pilot_spec.json` 은 실제 저장소에서 전체 하드 게이트(pytest 1,565건 수집·게이트
 자기시험·자기탐지·골든 TP 100%)를 돌리는 파일럿이다.
 
 | 후보 | 패치가 하는 일 | 예상 |

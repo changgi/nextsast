@@ -50,6 +50,13 @@ def render_markdown(report: Dict[str, Any]) -> str:
     gc = report.get("golden_corpus", {})
     add(f"- 골든 코퍼스: `{gc.get('path')}` (라운드 {gc.get('rounds')} × 반복 {gc.get('repeats')}, "
         f"최소 재현율 {_pct(gc.get('min_recall'))})")
+    tm = report.get("timing", {})
+    if tm:
+        add(f"- 스캔 시간(ms): 병렬 작업 종료 뒤 후보별 순차 재측정(중앙값, {tm.get('rounds')}회×{tm.get('repeats')}패스) — "
+            f"대상: {', '.join(tm.get('measured_for') or []) or '–'}")
+    if report.get("baseline_gates"):
+        add(f"- 기준선 게이트 범위: {', '.join(report['baseline_gates'])} (기준선은 후보가 아니다 — "
+            f"나머지 게이트는 후보에만 적용)")
     add("")
 
     add("## 1. 결과 요약")

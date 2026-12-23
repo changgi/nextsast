@@ -371,6 +371,33 @@ class TestGates:
         gate2 = gates_mod.run_self_scan_gate(repo, {"timeout": 60}, sys.executable, scratch)
         assert gate2["passed"] is False and gate2["blocking_count"] == 1
 
+    def test_run_timing_pass_measures_sequentially(self, tmp_path):
+        repo = self._fake_pkg_repo(tmp_path, "good")
+        timing = gates_mod.run_timing_pass(
+            repo, {"path": "samples/corpus.json", "rounds": 3, "repeats": 4, "timeout": 60},
+            sys.executable)
+        assert timing is not None
+        assert timing["fp_flagged"] == 1 and timing["recall"] == 1.0
+        assert timing["rounds"] == 3 and timing["repeats"] == 4
+        assert timing["scan_ms"] == 18.0
+
+    def test_evaluate_candidate_gate_subset(self, tmp_path):
+        repo = self._fake_pkg_repo(tmp_path, "good")
+        spec = {
+            "golden_corpus": {"path": "samples/corpus.json", "rounds": 1, "repeats": 1,
+                              "min_recall": 1.0, "timeout": 30},
+            "gates": {
+                "pytest": {"command": ["{py}", "-c", "import sys; sys.exit(0)"], "timeout": 30},
+                "gate_selftest": {"command": ["{py}", "-c", "import sys; sys.exit(0)"], "timeout": 30},
+                "self_scan": {"timeout": 30},
+            },
+        }
+        res = gates_mod.evaluate_candidate(repo, spec, sys.executable, gate_ids=["golden_tp"])
+        assert res["gates_passed"] is True
+        assert [g["id"] for g in res["hard_gates"]] == ["golden_tp"]
+        full = gates_mod.evaluate_candidate(repo, spec, sys.executable)
+        assert [g["id"] for g in full["hard_gates"]] == list(gates_mod.GATE_ORDER)
+
 
 # ══════════════════════════════════════════════════════════════════════════════
 # 5. 러너 E2E (toy 저장소 — 실제 3후보 파일럿과 같은 기계)
@@ -404,6 +431,10 @@ class TestRunnerEndToEnd:
         assert report["baseline"]["gates_passed"] is True
         assert report["baseline"]["metrics"]["fp_flagged"] == 5
         assert report["baseline"]["score"] == 0.0
+        # 스캔 시간은 병렬 게이트 뒤 순차 재측정으로 채워진다
+        assert report["timing"]["mode"] == "sequential_timing_pass"
+        assert by_id["good"]["metrics"]["scan_ms_source"] == "sequential_timing_pass"
+        assert set(report["timing"]["measured_for"]) == {"baseline", "good", "same"}
 
         # 승자 브랜치는 패치를 담은 커밋을 가리킨다
         shown = _git(repo, "show", "tournament-winner/good:mode.txt")
@@ -459,6 +490,15 @@ class TestRunnerEndToEnd:
         assert by_id["pytestfail"]["gates_passed"] is False
         assert any(r.startswith("pytest:") for r in by_id["pytestfail"]["elimination_reasons"])
         assert report["winner"]["id"] == "good"
+
+    def test_baseline_gates_subset_spec(self, tmp_path):
+        repo = _toy_repo(tmp_path)
+        spec = _toy_spec(tmp_path, [("good", "good")])
+        spec["baseline_gates"] = ["golden_tp"]
+        report = TournamentRunner(spec, repo, work_root=tmp_path / "work").run()
+        assert report["status"] == "winner_adopted"
+        assert [g["id"] for g in report["baseline"]["hard_gates"]] == ["golden_tp"]
+        assert [g["id"] for g in report["candidates"][0]["hard_gates"]] == list(gates_mod.GATE_ORDER)
 
     def test_baseline_gate_failure_stops_tournament(self, tmp_path):
         repo = _toy_repo(tmp_path)

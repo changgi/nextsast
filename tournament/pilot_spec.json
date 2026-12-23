@@ -4,6 +4,8 @@
   "description": "CRYPTO-BS-005(비밀 의존 비암호 난수) 문맥 필터의 경계 단어 오탐 12종을 줄이는 실제 3후보 파일럿. 기준선(HEAD)은 골든 TP 14/14·오탐 12/12 이고, precision-boundaries 가 오탐을 모두 없애며, minimal-context 는 실탐을 놓쳐 하드 게이트에서 탈락, comment-only 는 동작 변경 없이 차점으로 남는다.",
   "base_ref": "HEAD",
   "workers": 4,
+  "baseline_gates": ["golden_tp"],
+  "baseline_description": "기준선(base_ref, 패치 없음) — 파일럿에서는 골든 벤치마크만 돌린다. 기준선이 초록인 상태(전체 pytest 1,560 통과·gate_selftest 4/4·자기탐지 0건)는 별도 전수 검증과 CI 가 확인한다.",
   "scoring": {
     "fp_weight": 0.7,
     "speed_weight": 0.3,

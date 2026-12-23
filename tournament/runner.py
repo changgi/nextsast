@@ -67,9 +67,9 @@ class TournamentRunner:
             return None
         return (self.repo_root / patch).resolve()
 
-    def _eval_task(self, worktree: pathlib.Path) -> Dict[str, Any]:
+    def _eval_task(self, worktree: pathlib.Path, gate_ids: Optional[List[str]] = None) -> Dict[str, Any]:
         try:
-            return gates_mod.evaluate_candidate(worktree, self.spec, self.python)
+            return gates_mod.evaluate_candidate(worktree, self.spec, self.python, gate_ids=gate_ids)
         except Exception as exc:  # noqa: BLE001 — 한 후보의 예외가 토너먼트 전체를 죽이지 않는다
             return {
                 "hard_gates": [],
@@ -127,6 +127,7 @@ class TournamentRunner:
 
             # 3) 병렬 평가
             task_ids = ["baseline"] + [str(c["id"]) for c in candidates]
+            baseline_gates = spec.get("baseline_gates")  # None → 기준선도 전 게이트 실행
             max_workers = self.workers or len(task_ids)
             with concurrent.futures.ThreadPoolExecutor(max_workers=max_workers) as pool:
                 future_map = {}
@@ -139,10 +140,31 @@ class TournamentRunner:
                             "metrics": None,
                         }
                         continue
-                    future_map[pool.submit(self._eval_task, worktrees[tid])] = tid
+                    gate_ids = baseline_gates if tid == "baseline" else None
+                    future_map[pool.submit(self._eval_task, worktrees[tid], gate_ids)] = tid
                 for future in concurrent.futures.as_completed(future_map):
                     tid = future_map[future]
                     results[tid] = future.result()
+
+            # 3.5) 스캔 시간(ms) 순차 재측정 — 병렬 작업이 끝난 뒤 한 후보씩 재서 노이즈를 없앤다.
+            timing_ids: List[str] = []
+            timing_ok = False
+            if results.get("baseline", {}).get("metrics") is not None:
+                timing_ids.append("baseline")
+            for cand in candidates:
+                cid = str(cand["id"])
+                res = results.get(cid, {})
+                if res.get("gates_passed") and res.get("metrics") is not None:
+                    timing_ids.append(cid)
+            for tid in timing_ids:
+                timing = gates_mod.run_timing_pass(worktrees[tid], corpus_cfg, self.python)
+                if timing and results.get(tid, {}).get("metrics") is not None:
+                    results[tid]["metrics"]["scan_ms"] = timing.get("scan_ms")
+                    results[tid]["metrics"]["scan_ms_rounds"] = timing.get("scan_ms_rounds")
+                    results[tid]["metrics"]["scan_ms_source"] = "sequential_timing_pass"
+                    timing_ok = True
+                else:
+                    results[tid]["metrics"]["scan_ms_source"] = "gate_phase(fallback)"
 
             baseline_res = results["baseline"]
             baseline_metrics = baseline_res.get("metrics")
@@ -285,6 +307,14 @@ class TournamentRunner:
                     "min_score_delta": min_delta,
                 },
                 "golden_corpus": corpus_cfg,
+                "timing": {
+                    "mode": "sequential_timing_pass",
+                    "measured_for": timing_ids,
+                    "ok": timing_ok,
+                    "rounds": int(corpus_cfg.get("rounds", 5)),
+                    "repeats": int(corpus_cfg.get("repeats", 5)),
+                },
+                "baseline_gates": baseline_gates,
                 "baseline": baseline_out,
                 "candidates": candidates_out,
                 "winner": ({
@@ -329,7 +359,8 @@ class TournamentRunner:
         if not metrics:
             return None
         keys = ["target_rule", "items", "tp_total", "tp_detected", "tp_missed", "recall",
-                "fp_total", "fp_flagged", "fp_flagged_ids", "scan_ms", "rounds", "repeats"]
+                "fp_total", "fp_flagged", "fp_flagged_ids", "scan_ms", "scan_ms_source",
+                "rounds", "repeats"]
         return {k: metrics.get(k) for k in keys}
 
 
