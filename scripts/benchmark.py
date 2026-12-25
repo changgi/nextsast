@@ -154,7 +154,7 @@ orc = AgentOrchestrator()
 avg, _ = timer(lambda: orc.run_all(
     findings=[{"rule_id":"ULTRA-SQLI-001","severity":"CRITICAL","filepath":"a.py"}],
     run_forensic=False, run_sysmon=False, run_vt=False, run_sigma=False,
-    agent_ids=["A1","A2","A3","A4"], parallel=False))
+    agent_ids=[1,2,3,4], parallel=False))
 print(f"  {color_ms(avg):30}  A1~A4 실행 (4개)")
 results.append(("에이전트 A1~A4", avg))
 
