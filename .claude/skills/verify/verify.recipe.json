@@ -1,0 +1,63 @@
+{
+  "schema": "verify-recipe.v1",
+  "project": "nextsast",
+  "stack": "python-api",
+  "build": [
+    "python3 -m compileall -q .",
+    "python3 -c \"import fastapi, uvicorn, pytest\""
+  ],
+  "launch": {
+    "command": "python3 -m uvicorn api.api_server:app --host 127.0.0.1 --port 8080",
+    "port": 8080,
+    "health_url": "http://127.0.0.1:8080/api/v1/health",
+    "ready_timeout_s": 60
+  },
+  "checks": [
+    {
+      "name": "health-ok",
+      "command": "python3 -c \"import urllib.request; print(urllib.request.urlopen('http://127.0.0.1:8080/api/v1/health', timeout=5).read().decode())\"",
+      "expect": {
+        "exit_code": 0,
+        "contains": "\"status\":\"ok\""
+      }
+    },
+    {
+      "name": "facts",
+      "command": "python3 scripts/measure_facts.py",
+      "expect": {
+        "exit_code": 0,
+        "contains": "\"rules_total\": 160"
+      }
+    },
+    {
+      "name": "doc-sync",
+      "command": "python3 scripts/verify_doc_sync.py --gate",
+      "expect": {
+        "exit_code": 0,
+        "contains": "어긋남 0"
+      }
+    },
+    {
+      "name": "pytest",
+      "command": "python3 -m pytest tests -q",
+      "expect": {
+        "exit_code": 0,
+        "contains": "passed"
+      }
+    },
+    {
+      "name": "e2e",
+      "command": "python3 scripts/e2e_gate.py --json reports/e2e.json",
+      "expect": {
+        "exit_code": 0,
+        "contains": "실패 0"
+      }
+    }
+  ],
+  "budgets": {
+    "ready_ms": 5000,
+    "ci_p90_minutes": 12
+  },
+  "timeout_s": 900,
+  "skip_policy": "fail"
+}
