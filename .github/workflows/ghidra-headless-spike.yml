@@ -1,0 +1,344 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# Ghidra × NextSAST — Step 1 headless spike (draft 2026-12-30)
+#
+# 목적: GitHub 호스팅 러너(ubuntu-latest · 4 vCPU · 16GB RAM, 공개 저장소 무료)에서
+#       Ghidra 12.2 headless(PyGhidra 3.2.0 · Temurin JDK 25)로 우리 ELF 픽스처 2종
+#       (samples/bin/nextsast-rust, samples/bin/nextsast_rattle)을 분석해
+#       심볼·임포트·위험 API(system/popen/exec*/strcpy …)와 완화기법 사실을 뽑고
+#       wall time · peak RSS 를 잰다. 결과는 Artifact(JSON/MD/로그)로 올린다.
+#
+# 안전 (ghidra-nextsast-integration-design.md §4.3 · §6.2):
+#   · workflow_dispatch 전용 — push/pull_request/schedule 트리거 없음(차단 게이트 아님)
+#   · permissions: contents: read (체크아웃 자격증명 저장 안 함)
+#   · 공식 GitHub Release 자산만 내려받고 env 의 SHA-256 과 대조한 뒤에만 압축 해제
+#   · 매 실행 새 VM, 프로젝트 DB 캐시 없음, -readOnly -deleteProject, 실행 후 프로젝트 삭제
+#   · -max-cpu 2 · -analysisTimeoutPerFile (기본 180s) · JVM 힙 상한(기본 2g)
+#       ※ PyGhidra 런처는 GHIDRA_HEADLESS_MAXMEM 을 읽지 않으므로 -Xmx 를 직접 넘긴다
+#   · 디버거(ISF)·BSim·Ghidra Server·GUI·외부 확장/테마 미사용, 러너는 Linux 만
+#   · 버전 고정: Ghidra 12.2(2026-10-22 릴리스) · Temurin 25.0.5.1+2 · PyGhidra 3.2.0
+#       (12.2.1 은 2026-12-30 기준 미출시 — 나오면 lock 갱신 후 재스파이크)
+#
+# 워크플로 호출: pyghidra_launcher.py -H 가 내부에서 실행하는 것과 같은 명령
+#   (python -m pyghidra.ghidra_launch --install-dir <dir> <옵션> ghidra.app.util.headless.AnalyzeHeadless …)
+#   을 직접 부른다 — 런처는 subprocess.call() 반환값을 버려 종료코드를 전달하지 않기 때문.
+#
+# 실행 전 필요한 것: workflow_dispatch 는 이 파일이 기본 브랜치(main)에 있어야 등록된다
+#   (웹 커밋 1건). 코드·픽스처는 source_ref 입력(기본 ghidra-spike/step1)에서 체크아웃하므로
+#   main 에는 이 YAML 하나만 있으면 된다: gh workflow run ghidra-headless-spike.yml
+# ══════════════════════════════════════════════════════════════════════════════
+name: Ghidra Headless Spike (Step 1)
+
+on:
+  workflow_dispatch:
+    inputs:
+      analysis_timeout_seconds:
+        description: "Ghidra -analysisTimeoutPerFile 값(초)"
+        required: false
+        default: "180"
+        type: string
+      max_cpu:
+        description: "Ghidra -max-cpu 값"
+        required: false
+        default: "2"
+        type: string
+      heap:
+        description: "headless JVM 최대 힙 (g/m 단위, 예: 2g)"
+        required: false
+        default: "2g"
+        type: string
+      source_ref:
+        description: "분석 스크립트·픽스처를 체크아웃할 브랜치/태그/커밋"
+        required: false
+        default: "ghidra-spike/step1"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghidra-headless-spike
+  cancel-in-progress: false
+
+env:
+  GHIDRA_VERSION: "12.2"
+  GHIDRA_TAG: "Ghidra_12.2_build"
+  GHIDRA_ZIP: "ghidra_12.2_PUBLIC_20261016.zip"
+  GHIDRA_SHA256: "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67"
+  GHIDRA_URL: "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip"
+  JDK_VERSION: "25.0.5.1+2"
+  JDK_TAR: "OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+  JDK_SHA256: "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+  JDK_URL: "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+  PYGHIDRA_VERSION: "3.2.0"
+
+jobs:
+  ghidra-headless-spike:
+    name: Ghidra 12.2 headless spike (nextsast-rust · nextsast_rattle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout (source_ref=스크립트·픽스처) — 자격증명 저장 안 함
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref }}
+          persist-credentials: false
+
+      - name: Set up Python 3.12 (러너용, PyGhidra 는 별도 venv)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 픽스처 확인 (samples/bin · sha256 대장)
+        run: |
+          set -euo pipefail
+          ls -l samples/bin/nextsast-rust samples/bin/nextsast_rattle
+          sha256sum -c samples/bin/SHA256SUMS
+
+      - name: JDK 25 (Temurin) + Ghidra 12.2 다운로드 · SHA-256 검증 · 압축 해제
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/ghidra-spike"
+          mkdir -p "$WORK/dl" "$WORK/out" "$WORK/home"
+          echo "WORK=$WORK" >> "$GITHUB_ENV"
+
+          curl -fsSL --retry 3 --retry-delay 5 -o "$WORK/dl/$JDK_TAR" "$JDK_URL"
+          echo "$JDK_SHA256  $WORK/dl/$JDK_TAR" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-delay 5 -o "$WORK/dl/$GHIDRA_ZIP" "$GHIDRA_URL"
+          echo "$GHIDRA_SHA256  $WORK/dl/$GHIDRA_ZIP" | sha256sum -c -
+
+          tar -xzf "$WORK/dl/$JDK_TAR" -C "$WORK"
+          JDK_HOME="$(find "$WORK" -maxdepth 1 -type d -name 'jdk-25*' -print -quit)"
+          test -n "$JDK_HOME"
+          mkdir -p "$WORK/ghidra"
+          unzip -q "$WORK/dl/$GHIDRA_ZIP" -d "$WORK/ghidra"
+          GHIDRA_DIR="$WORK/ghidra/ghidra_12.2_PUBLIC"
+          test -f "$GHIDRA_DIR/Ghidra/application.properties"
+          grep -q '^application.version=12.2$' "$GHIDRA_DIR/Ghidra/application.properties"
+          # 12.2 zip 실제 경로 확인(설계안의 열린 확인 항목)
+          ls -l "$GHIDRA_DIR/support/pyghidraRun" \
+                "$GHIDRA_DIR/Ghidra/Features/PyGhidra/support/pyghidra_launcher.py" \
+                "$GHIDRA_DIR/Ghidra/Features/PyGhidra/pypkg/dist/pyghidra-${PYGHIDRA_VERSION}-py3-none-any.whl"
+          "$JDK_HOME/bin/java" -version
+          rm -f "$WORK/dl/$GHIDRA_ZIP" "$WORK/dl/$JDK_TAR"
+
+          {
+            echo "JDK_HOME=$JDK_HOME"
+            echo "GHIDRA_DIR=$GHIDRA_DIR"
+            echo "GHIDRA_INSTALL_DIR=$GHIDRA_DIR"
+            echo "JAVA_HOME=$JDK_HOME"
+            echo "PATH=$JDK_HOME/bin:$PATH"
+          } >> "$GITHUB_ENV"
+
+      - name: 러너 환경 기록 (시간·메모리 측정 도구 확인)
+        run: |
+          set -uo pipefail
+          WORK="${WORK:-$RUNNER_TEMP/ghidra-spike}"
+          mkdir -p "$WORK/out"
+          {
+            echo "date=$(date -u +%FT%TZ)"
+            echo "runner=$(uname -a)"
+            echo "nproc=$(nproc)"
+            free -h
+            df -h "$RUNNER_TEMP" /
+            if command -v /usr/bin/time >/dev/null 2>&1; then
+              /usr/bin/time --version 2>&1 | head -n 1
+            else
+              echo "/usr/bin/time: not installed"
+            fi
+            unzip -v 2>&1 | head -n 1
+            python3 --version
+            java -version 2>&1 | head -n 1
+          } > "$WORK/out/environment.txt" 2>&1 || true
+          cat "$WORK/out/environment.txt"
+
+      - name: PyGhidra 3.2.0 venv 설치 (Ghidra 번들 wheel 오프라인 설치 · 네트워크 미사용)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$WORK/venv"
+          "$WORK/venv/bin/python" -m pip install --quiet --disable-pip-version-check \
+            --no-index \
+            --find-links "$GHIDRA_DIR/Ghidra/Features/PyGhidra/pypkg/dist" \
+            "pyghidra==${PYGHIDRA_VERSION}"
+          "$WORK/venv/bin/python" -c 'import importlib.metadata as md; print("pyghidra", md.version("pyghidra")); print("JPype1", md.version("JPype1"))'
+
+      - name: Ghidra headless 스파이크 — 픽스처 2종 분석
+        id: spike
+        continue-on-error: true
+        env:
+          GHIDRA_HEADLESS_MAXMEM: ${{ inputs.heap }}
+          HEAP: ${{ inputs.heap }}
+          ANALYSIS_TIMEOUT: ${{ inputs.analysis_timeout_seconds }}
+          MAX_CPU: ${{ inputs.max_cpu }}
+        run: |
+          set -uo pipefail
+          case "$HEAP" in
+            ''|*[!0-9gGmMkK]*) echo "::error::invalid heap input: $HEAP"; exit 2 ;;
+          esac
+          case "$ANALYSIS_TIMEOUT" in
+            ''|*[!0-9]*) echo "::error::invalid analysis_timeout_seconds: $ANALYSIS_TIMEOUT"; exit 2 ;;
+          esac
+          case "$MAX_CPU" in
+            ''|*[!0-9]*) echo "::error::invalid max_cpu: $MAX_CPU"; exit 2 ;;
+          esac
+
+          export HOME="$WORK/home"
+          mkdir -p "$HOME" "$WORK/out"
+          VENV_PY="$WORK/venv/bin/python"
+          FAILED=0
+
+          for BIN_NAME in nextsast-rust nextsast_rattle; do
+            OUT="$WORK/out/$BIN_NAME"
+            PROJ="$WORK/proj-$BIN_NAME"
+            mkdir -p "$OUT"
+            rm -rf "$PROJ"
+            TIMER=()
+            if [ -x /usr/bin/time ]; then TIMER=(/usr/bin/time -v); fi
+
+            echo "::group::Ghidra headless — $BIN_NAME"
+            START_MS=$(date +%s%3N)
+            "${TIMER[@]}" "$VENV_PY" -m pyghidra.ghidra_launch \
+              --install-dir "$GHIDRA_DIR" \
+              "-Xmx${HEAP}" "-Djava.awt.headless=true" \
+              ghidra.app.util.headless.AnalyzeHeadless \
+              "$PROJ" "spike-$BIN_NAME" \
+              -import "$GITHUB_WORKSPACE/samples/bin/$BIN_NAME" \
+              -scriptPath "$GITHUB_WORKSPACE/scripts/ghidra" \
+              -postScript extract_binary_summary.py \
+                "$OUT/binary-summary.json" "$OUT/binary-summary.md" \
+              -analysisTimeoutPerFile "$ANALYSIS_TIMEOUT" \
+              -max-cpu "$MAX_CPU" \
+              -deleteProject -readOnly \
+              -log "$OUT/ghidra.log" -scriptlog "$OUT/ghidra-script.log" \
+              > "$OUT/stdout.log" 2> "$OUT/stderr.log"
+            RC=$?
+            END_MS=$(date +%s%3N)
+            WALL_MS=$((END_MS - START_MS))
+            echo "rc=$RC wall_ms=$WALL_MS"
+            echo "rc=$RC wall_ms=$WALL_MS" > "$OUT/RESULT.txt"
+            echo "::endgroup::"
+
+            tail -n 40 "$OUT/stdout.log" || true
+            if [ "$RC" -ne 0 ]; then
+              tail -n 60 "$OUT/stderr.log" || true
+            fi
+            if [ ! -s "$OUT/binary-summary.json" ]; then
+              echo "::warning::binary-summary.json 이 없습니다 ($BIN_NAME, rc=$RC) — ghidra.log / stderr.log 확인"
+              FAILED=1
+            else
+              "$VENV_PY" -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$OUT/binary-summary.json" \
+                || { echo "::warning::binary-summary.json 파싱 실패 ($BIN_NAME)"; FAILED=1; }
+            fi
+            rm -rf "$PROJ"
+          done
+          rm -rf "$WORK"/proj-*
+          exit "$FAILED"
+
+      - name: 결과 요약 (RESULTS.md · GITHUB_STEP_SUMMARY) + 판정
+        if: always()
+        run: |
+          set -euo pipefail
+          export WORK="${WORK:-$RUNNER_TEMP/ghidra-spike}"
+          PY="$WORK/venv/bin/python"
+          [ -x "$PY" ] || PY=python3
+          "$PY" - <<'PY'
+          import json
+          import os
+          import re
+
+          out_root = os.path.join(os.environ.get("WORK") or os.path.join(os.environ["RUNNER_TEMP"], "ghidra-spike"), "out")
+          fixtures = ["nextsast-rust", "nextsast_rattle"]
+          lines = ["## Ghidra 12.2 headless spike — 결과 요약", ""]
+          lines.append("| 픽스처 | 요약 JSON | rc | wall_ms | peak_rss_kb | 함수 | 심볼 | 임포트(함수/기호) | 위험 API | findings |")
+          lines.append("|---|---|---:|---:|---:|---:|---:|---|---:|---|")
+          missing = []
+          details = []
+
+          for name in fixtures:
+              folder = os.path.join(out_root, name)
+              jpath = os.path.join(folder, "binary-summary.json")
+              meta = {"rc": "", "wall_ms": "", "rss": ""}
+              rpath = os.path.join(folder, "RESULT.txt")
+              if os.path.isfile(rpath):
+                  text = open(rpath, encoding="utf-8", errors="replace").read()
+                  found = re.search(r"rc=(\d+)", text)
+                  meta["rc"] = found.group(1) if found else ""
+                  found = re.search(r"wall_ms=(\d+)", text)
+                  meta["wall_ms"] = found.group(1) if found else ""
+              epath = os.path.join(folder, "stderr.log")
+              if os.path.isfile(epath):
+                  text = open(epath, encoding="utf-8", errors="replace").read()
+                  found = re.search(r"Maximum resident set size \(kbytes\):\s*(\d+)", text)
+                  meta["rss"] = found.group(1) if found else ""
+              if not (os.path.isfile(jpath) and os.path.getsize(jpath) > 0):
+                  missing.append(name)
+                  lines.append("| %s | **MISSING** | %s | %s | %s | – | – | – | – | – |"
+                               % (name, meta["rc"], meta["wall_ms"], meta["rss"]))
+                  continue
+              summary = json.load(open(jpath, encoding="utf-8"))
+              artifact = summary["artifact"]
+              hard = summary["hardening"]
+              sym = summary["symbols"]
+              imp = summary["imports"]
+              engine = summary["engine"]
+              lines.append(
+                  "| %s | OK | %s | %s | %s | %s | %s | %s/%s | %d | %d |"
+                  % (
+                      name, meta["rc"], meta["wall_ms"], meta["rss"],
+                      sym["functions"], sym["total"],
+                      imp["functions_total"], imp["symbols_total"],
+                      len(summary["dangerous_api"]), len(summary["findings"]),
+                  )
+              )
+              block = []
+              block.append("### %s" % name)
+              block.append("- sha256 `%s` · %s B · kind `%s` · stripped `%s` · language `%s`"
+                           % (artifact["sha256"], artifact["size_bytes"], artifact["kind"],
+                              artifact["stripped"], artifact["language"]))
+              block.append("- Ghidra `%s` · PyGhidra `%s` · timed_out `%s` · script elapsed_ms `%s`"
+                           % (engine["ghidra"], engine["pyghidra"], engine["analysis_timed_out"],
+                              engine["elapsed_ms"]))
+              block.append("- hardening: pie `%s` · nx `%s` · relro `%s` · canary `%s` · fortify `%s` · rwx_segments `%s`"
+                           % (hard["pie"], hard["nx"], hard["relro"], hard["canary"],
+                              hard["fortify"], hard["rwx_segments"]))
+              if summary["dangerous_api"]:
+                  for item in summary["dangerous_api"][:30]:
+                      block.append("  - 위험 API `%s` (%s, %s) — sources %s, hits %s"
+                                   % (item["api"], item["rule_id"], item["severity"],
+                                      ", ".join(item["sources"]), item["hit_count"]))
+              else:
+                  block.append("  - 위험 API 매칭 없음")
+              for item in summary["findings"]:
+                  block.append("  - finding `%s` [%s] (%s) %s"
+                               % (item["rule_id"], item["severity"], item["confidence"], item["message"]))
+              if summary["coverage"]["skipped"]:
+                  block.append("  - skipped: %s" % "; ".join(summary["coverage"]["skipped"]))
+              details.append("\n".join(block))
+
+          lines.append("")
+          lines.extend(details)
+          lines.append("")
+          if missing:
+              lines.append("**누락 픽스처**: %s — 업로드된 `ghidra.log` · `stderr.log` · `stdout.log` 확인 필요" % ", ".join(missing))
+          lines.append("Artifact: `ghidra-spike-%s` (out/ 아래 픽스처별 JSON · MD · 로그)" % os.environ.get("GITHUB_RUN_ID", ""))
+          text_out = "\n".join(lines) + "\n"
+
+          os.makedirs(out_root, exist_ok=True)
+          with open(os.path.join(out_root, "RESULTS.md"), "w", encoding="utf-8") as handle:
+              handle.write(text_out)
+          step_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if step_summary:
+              with open(step_summary, "a", encoding="utf-8") as handle:
+                  handle.write(text_out)
+          print(text_out)
+          if missing:
+              raise SystemExit("missing binary-summary.json for: " + ", ".join(missing))
+          PY
+
+      - name: 산출물 업로드 (JSON · MD · 로그, 실패해도 항상)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghidra-spike-${{ github.run_id }}
+          path: ${{ runner.temp }}/ghidra-spike/out/**
+          if-no-files-found: warn
+          retention-days: 14
