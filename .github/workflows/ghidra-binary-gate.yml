@@ -1,0 +1,307 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# Ghidra × NextSAST — Step 2 선택 게이트 (draft 2026-12-30) · .github/workflows/ghidra-binary-gate.yml
+# nextsast:ignore-file CI-AI-SECRET-SCAN-SKIP — workflow_dispatch/야간 전용 바이너리 게이트(PR·외부 입력·시크릿 미사용, permissions contents: read)
+#
+# 목적: Step 1 스파이크(run 52757055880)에서 확인한 보정 3가지를 반영한 **선택 게이트**.
+#   ① 심볼/문자열 기반 위험 동작 후보 룰(scripts/ghidra/binary_risk_rules.py) — static-pie
+#      Rust 는 .dynsym 임포트 0/0 이라 임포트 기반 룰이 침묵한다.
+#   ② Rust static-pie hardening 캘리브레이션(scripts/ghidra/gate_policy.json) —
+#      BIN-HARDEN-003(canary)·005(fortify)는 INFO(non-blocking), HIGH 이상만 차단.
+#   ③ 비용·상한: 픽스처당 -analysisTimeoutPerFile 180 · wall timeout 300s · 잡 timeout 25분 ·
+#      바이너리 크기 상한 10~20MB(기본 16MB) 초과 시 Ghidra skip(SKIPPED.txt → INCOMPLETE).
+#
+# 판정: scripts/ghidra/evaluate_gate.py — exit 0 pass · 1 block(HIGH+ non-calibrated) · 2 incomplete
+#   (요약 누락 · 크기 초과 skip · wall timeout · BIN-COVERAGE-001 — "실패를 0건으로 바꾸지 않는다").
+#   * workflow_dispatch + `enforce: true` 일 때만 차단이 잡 실패가 된다.
+#   * 기본(observe)과 야간 schedule 은 경고만 남기고 잡을 실패시키지 않는다.
+#
+# 안전 (설계안 §4.3 · §6.2 — Step 1 워크플로와 같은 통제):
+#   · 트리거는 workflow_dispatch · schedule(03:00 KST) 뿐 — pull_request/push 없음
+#   · permissions: contents: read · persist-credentials: false · 매 실행 새 VM · 프로젝트 캐시 없음
+#   · 공식 GitHub Release 자산만 내려받아 SHA-256 대조 후 압축 해제 · 버전 고정(12.2 · JDK 25.0.5.1+2 · PyGhidra 3.2.0)
+#   · -readOnly -deleteProject · -max-cpu 2 · -Xmx2g · 실행 후 프로젝트 삭제 · Linux 러너만 · 디버거·BSim 미사용
+#   · 산출물은 Artifact(JSON·MD·로그)로만 올린다 — 이 워크플로는 커밋·PR·배포를 하지 않는다
+#
+# 등록: 이 파일은 GitHub App 의 `workflows` 권한 밖이라 로컬 초안으로 둔다.
+#   main 에 이 YAML 1개를 웹 커밋한 뒤 `gh workflow run ghidra-binary-gate.yml -R changgi/nextsast`
+#   (코드·픽스처는 source_ref 입력 — 기본 ghidra-spike/step1 — 에서 체크아웃한다.)
+# ══════════════════════════════════════════════════════════════════════════════
+name: Ghidra Binary Gate (Step 2)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "분석 스크립트·픽스처를 체크아웃할 브랜치/태그/커밋"
+        required: false
+        default: "ghidra-spike/step1"
+        type: string
+      fixtures:
+        description: "samples/bin 아래 픽스처 이름(공백 구분, 최대 5개)"
+        required: false
+        default: "nextsast-rust nextsast_rattle"
+        type: string
+      max_binary_mb:
+        description: "바이너리 크기 상한 MB (10~20, 초과 시 skip)"
+        required: false
+        default: "16"
+        type: string
+      analysis_timeout_seconds:
+        description: "Ghidra -analysisTimeoutPerFile 값(초, 30~300)"
+        required: false
+        default: "180"
+        type: string
+      max_cpu:
+        description: "Ghidra -max-cpu 값 (1~4)"
+        required: false
+        default: "2"
+        type: string
+      heap:
+        description: "headless JVM 최대 힙 (예: 2g)"
+        required: false
+        default: "2g"
+        type: string
+      threshold:
+        description: "차단 임계값 (HIGH|CRITICAL)"
+        required: false
+        default: "HIGH"
+        type: choice
+        options:
+          - HIGH
+          - CRITICAL
+      enforce:
+        description: "true 면 차단(exit 1)·불완전(exit 2)을 잡 실패로 만든다 (기본 observe)"
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    # 매일 03:00 KST (18:00 UTC) — observe 모드 야간 관찰
+    - cron: "0 18 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ghidra-binary-gate
+  cancel-in-progress: false
+
+env:
+  GHIDRA_VERSION: "12.2"
+  GHIDRA_TAG: "Ghidra_12.2_build"
+  GHIDRA_ZIP: "ghidra_12.2_PUBLIC_20261016.zip"
+  GHIDRA_SHA256: "2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67"
+  GHIDRA_URL: "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_12.2_build/ghidra_12.2_PUBLIC_20261016.zip"
+  JDK_VERSION: "25.0.5.1+2"
+  JDK_TAR: "OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+  JDK_SHA256: "760f91b22c3efc9bd1b64ff950598231be82928cc807e30691a0e7a2995a62c0"
+  JDK_URL: "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_linux_hotspot_25.0.5.1_2.tar.gz"
+  PYGHIDRA_VERSION: "3.2.0"
+
+jobs:
+  binary-gate:
+    name: Ghidra binary gate (Step 2 — observe/enforce)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      FIXTURES: ${{ inputs.fixtures || 'nextsast-rust nextsast_rattle' }}
+      ANALYSIS_TIMEOUT: ${{ inputs.analysis_timeout_seconds || '180' }}
+      MAX_BINARY_MB: ${{ inputs.max_binary_mb || '16' }}
+      MAX_CPU: ${{ inputs.max_cpu || '2' }}
+      HEAP: ${{ inputs.heap || '2g' }}
+      THRESHOLD: ${{ inputs.threshold || 'HIGH' }}
+      WALL_TIMEOUT: "300"
+    steps:
+      - name: Checkout (source_ref=스크립트·픽스처) — 자격증명 저장 안 함
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || 'ghidra-spike/step1' }}
+          persist-credentials: false
+
+      - name: Set up Python 3.12 (러너용, PyGhidra 는 별도 venv)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 입력 검증 (상한·임계값·픽스처 이름) — 잘못되면 즉시 중단
+        run: |
+          set -euo pipefail
+          case "$MAX_BINARY_MB" in ''|*[!0-9]*) echo "::error::max_binary_mb 는 숫자: $MAX_BINARY_MB"; exit 2 ;; esac
+          if [ "$MAX_BINARY_MB" -lt 10 ] || [ "$MAX_BINARY_MB" -gt 20 ]; then
+            echo "::error::max_binary_mb 는 10~20 만 허용: $MAX_BINARY_MB"; exit 2
+          fi
+          case "$THRESHOLD" in HIGH|CRITICAL) ;; *) echo "::error::threshold 는 HIGH|CRITICAL: $THRESHOLD"; exit 2 ;; esac
+          case "$HEAP" in ''|*[!0-9gGmMkK]*) echo "::error::heap 형식 오류: $HEAP"; exit 2 ;; esac
+          case "$MAX_CPU" in ''|*[!0-9]*) echo "::error::max_cpu 숫자 아님: $MAX_CPU"; exit 2 ;; esac
+          if [ "$MAX_CPU" -lt 1 ] || [ "$MAX_CPU" -gt 4 ]; then echo "::error::max_cpu 는 1~4: $MAX_CPU"; exit 2; fi
+          case "$ANALYSIS_TIMEOUT" in ''|*[!0-9]*) echo "::error::analysis_timeout_seconds 숫자 아님: $ANALYSIS_TIMEOUT"; exit 2 ;; esac
+          if [ "$ANALYSIS_TIMEOUT" -lt 30 ] || [ "$ANALYSIS_TIMEOUT" -gt 300 ]; then
+            echo "::error::analysis_timeout_seconds 는 30~300: $ANALYSIS_TIMEOUT"; exit 2
+          fi
+          COUNT=0
+          for NAME in $FIXTURES; do
+            case "$NAME" in ''|.*|*[!A-Za-z0-9._-]*) echo "::error::픽스처 이름 부적절: $NAME"; exit 2 ;; esac
+            if [ ! -f "samples/bin/$NAME" ]; then echo "::error::samples/bin/$NAME 없음"; exit 2; fi
+            if ! awk -v want="samples/bin/$NAME" '$2 == want { found = 1 } END { exit !found }' samples/bin/SHA256SUMS; then
+              echo "::error::samples/bin/SHA256SUMS 에 없음: $NAME"; exit 2
+            fi
+            COUNT=$((COUNT + 1))
+          done
+          if [ "$COUNT" -lt 1 ] || [ "$COUNT" -gt 5 ]; then echo "::error::픽스처 수는 1~5 (현재 $COUNT)"; exit 2; fi
+          {
+            echo "MAX_BYTES=$((MAX_BINARY_MB * 1024 * 1024))"
+            echo "FIXTURE_COUNT=$COUNT"
+          } >> "$GITHUB_ENV"
+          echo "fixtures=$COUNT · max_binary_mb=$MAX_BINARY_MB · analysis_timeout=${ANALYSIS_TIMEOUT}s · wall=${WALL_TIMEOUT}s · threshold=$THRESHOLD"
+
+      - name: 픽스처 무결성 확인 (samples/bin · sha256 대장)
+        run: |
+          set -euo pipefail
+          for NAME in $FIXTURES; do
+            ls -l "samples/bin/$NAME"
+          done
+          sha256sum -c samples/bin/SHA256SUMS
+
+      - name: JDK 25 (Temurin) + Ghidra 12.2 다운로드 · SHA-256 검증 · 압축 해제
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/ghidra-binary-gate"
+          mkdir -p "$WORK/dl" "$WORK/out" "$WORK/home"
+          echo "WORK=$WORK" >> "$GITHUB_ENV"
+
+          curl -fsSL --retry 3 --retry-delay 5 -o "$WORK/dl/$JDK_TAR" "$JDK_URL"
+          echo "$JDK_SHA256  $WORK/dl/$JDK_TAR" | sha256sum -c -
+          curl -fsSL --retry 3 --retry-delay 5 -o "$WORK/dl/$GHIDRA_ZIP" "$GHIDRA_URL"
+          echo "$GHIDRA_SHA256  $WORK/dl/$GHIDRA_ZIP" | sha256sum -c -
+
+          tar -xzf "$WORK/dl/$JDK_TAR" -C "$WORK"
+          JDK_HOME="$(find "$WORK" -maxdepth 1 -type d -name 'jdk-25*' -print -quit)"
+          test -n "$JDK_HOME"
+          mkdir -p "$WORK/ghidra"
+          unzip -q "$WORK/dl/$GHIDRA_ZIP" -d "$WORK/ghidra"
+          GHIDRA_DIR="$WORK/ghidra/ghidra_12.2_PUBLIC"
+          test -f "$GHIDRA_DIR/Ghidra/application.properties"
+          grep -q '^application.version=12.2$' "$GHIDRA_DIR/Ghidra/application.properties"
+          ls -l "$GHIDRA_DIR/Ghidra/Features/PyGhidra/support/pyghidra_launcher.py" \
+                "$GHIDRA_DIR/Ghidra/Features/PyGhidra/pypkg/dist/pyghidra-${PYGHIDRA_VERSION}-py3-none-any.whl"
+          "$JDK_HOME/bin/java" -version
+          rm -f "$WORK/dl/$GHIDRA_ZIP" "$WORK/dl/$JDK_TAR"
+
+          {
+            echo "JDK_HOME=$JDK_HOME"
+            echo "GHIDRA_DIR=$GHIDRA_DIR"
+            echo "GHIDRA_INSTALL_DIR=$GHIDRA_DIR"
+            echo "JAVA_HOME=$JDK_HOME"
+            echo "PATH=$JDK_HOME/bin:$PATH"
+          } >> "$GITHUB_ENV"
+
+      - name: PyGhidra 3.2.0 venv 설치 (Ghidra 번들 wheel 오프라인 설치 · 네트워크 미사용)
+        run: |
+          set -euo pipefail
+          python3 -m venv "$WORK/venv"
+          "$WORK/venv/bin/python" -m pip install --quiet --disable-pip-version-check --no-index --find-links "$GHIDRA_DIR/Ghidra/Features/PyGhidra/pypkg/dist" "pyghidra==${PYGHIDRA_VERSION}"
+          "$WORK/venv/bin/python" -c 'import importlib.metadata as md; print("pyghidra", md.version("pyghidra")); print("JPype1", md.version("JPype1"))'
+
+      - name: Ghidra headless 분석 — 픽스처 루프 (크기 상한 · wall timeout · analysisTimeoutPerFile)
+        id: analyze
+        env:
+          GHIDRA_HEADLESS_MAXMEM: ${{ inputs.heap || '2g' }}
+        run: |
+          set -uo pipefail
+          set +e   # 러너 기본 셸은 bash -e — 실패한 헤드리스 실행의 rc 를 잡으려면 -e 를 풀어야 한다
+          export HOME="$WORK/home"
+          mkdir -p "$HOME" "$WORK/out"
+          VENV_PY="$WORK/venv/bin/python"
+
+          for BIN_NAME in $FIXTURES; do
+            OUT="$WORK/out/$BIN_NAME"
+            PROJ="$WORK/proj-$BIN_NAME"
+            BIN="$GITHUB_WORKSPACE/samples/bin/$BIN_NAME"
+            rm -rf "$PROJ"
+            mkdir -p "$OUT" "$PROJ"   # AnalyzeHeadless 는 프로젝트 위치 디렉터리가 이미 있어야 한다
+
+            SIZE=$(stat -c%s "$BIN")
+            if [ "$SIZE" -gt "$MAX_BYTES" ]; then
+              echo "size_exceeded: $SIZE > $MAX_BYTES bytes (max_binary_mb=$MAX_BINARY_MB)" > "$OUT/SKIPPED.txt"
+              echo "::warning::$BIN_NAME 크기 초과($SIZE B > $MAX_BYTES B) — Ghidra 분석 skip (INCOMPLETE)"
+              rm -rf "$PROJ"
+              continue
+            fi
+
+            TIMER=()
+            if [ -x /usr/bin/time ]; then TIMER=(/usr/bin/time -v); fi
+
+            echo "::group::Ghidra headless — $BIN_NAME ($SIZE B)"
+            START_MS=$(date +%s%3N)
+            timeout --signal=TERM --kill-after=10 "$WALL_TIMEOUT" "${TIMER[@]}" "$VENV_PY" -m pyghidra.ghidra_launch \
+              --install-dir "$GHIDRA_DIR" \
+              "-Xmx${HEAP}" "-Djava.awt.headless=true" \
+              ghidra.app.util.headless.AnalyzeHeadless \
+              "$PROJ" "gate-$BIN_NAME" \
+              -import "$BIN" \
+              -scriptPath "$GITHUB_WORKSPACE/scripts/ghidra" \
+              -postScript extract_binary_summary.py \
+                "$OUT/binary-summary.json" "$OUT/binary-summary.md" \
+              -analysisTimeoutPerFile "$ANALYSIS_TIMEOUT" \
+              -max-cpu "$MAX_CPU" \
+              -deleteProject -readOnly \
+              -log "$OUT/ghidra.log" -scriptlog "$OUT/ghidra-script.log" \
+              > "$OUT/stdout.log" 2> "$OUT/stderr.log"
+            RC=$?
+            END_MS=$(date +%s%3N)
+            WALL_MS=$((END_MS - START_MS))
+            echo "rc=$RC wall_ms=$WALL_MS" | tee "$OUT/RESULT.txt"
+            echo "::endgroup::"
+
+            if [ "$RC" -eq 124 ] || [ "$RC" -eq 137 ]; then
+              echo "wall_timeout: rc=$RC wall_ms=$WALL_MS cap_seconds=$WALL_TIMEOUT" > "$OUT/TIMEOUT.txt"
+              echo "::warning::$BIN_NAME wall timeout (${WALL_TIMEOUT}s) — 결과 불완전(INCOMPLETE)"
+            elif [ ! -s "$OUT/binary-summary.json" ]; then
+              echo "::warning::binary-summary.json 이 없습니다 ($BIN_NAME, rc=$RC) — 판정 단계가 INCOMPLETE 로 처리"
+              tail -n 40 "$OUT/stderr.log" || true
+            else
+              "$VENV_PY" -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$OUT/binary-summary.json" \
+                || echo "::warning::binary-summary.json 파싱 실패 ($BIN_NAME)"
+            fi
+            rm -rf "$PROJ"
+          done
+          rm -rf "$WORK"/proj-*
+          exit 0   # 판정은 다음 게이트 단계가 단독으로 한다(분석 실패는 missing/TIMEOUT → exit 2)
+
+      - name: 게이트 판정 (evaluate_gate.py — HIGH 이상만 차단 · observe/enforce)
+        id: gate
+        if: always()
+        continue-on-error: ${{ inputs.enforce != true }}
+        env:
+          ENFORCE: ${{ inputs.enforce || false }}
+        run: |
+          set -uo pipefail
+          set +e
+          WORK="${WORK:-$RUNNER_TEMP/ghidra-binary-gate}"
+          mkdir -p "$WORK/out"
+          EXPECT=$(echo "$FIXTURES" | tr ' ' ',')
+          python3 "$GITHUB_WORKSPACE/scripts/ghidra/evaluate_gate.py" \
+            --out "$WORK/out" \
+            --policy "$GITHUB_WORKSPACE/scripts/ghidra/gate_policy.json" \
+            --expect "$EXPECT" \
+            --threshold "$THRESHOLD" \
+            --json-out "$WORK/out/gate-result.json" \
+            --md-out "$WORK/out/GATE.md"
+          RC=$?
+          if [ -f "$WORK/out/GATE.md" ]; then
+            cat "$WORK/out/GATE.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "gate_rc=$RC" >> "$GITHUB_ENV"
+          if [ "$RC" -ne 0 ] && [ "${ENFORCE:-false}" != "true" ]; then
+            echo "::warning::gate rc=$RC (observe 모드 — 차단·불완전 경고만 기록, 잡은 실패시키지 않음)"
+            exit 0
+          fi
+          exit "$RC"
+
+      - name: 산출물 업로드 (JSON · MD · 로그 · gate-result, 실패해도 항상)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ghidra-binary-gate-${{ github.run_id }}
+          path: ${{ runner.temp }}/ghidra-binary-gate/out/**
+          if-no-files-found: warn
+          retention-days: 14
