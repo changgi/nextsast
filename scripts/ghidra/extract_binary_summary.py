@@ -161,6 +161,19 @@ def _arg(value, default=0):
         return default
 
 
+def _addr_int(text):
+    """Ghidra 주소 문자열('0x18441d' · '0018441d') → int. 해석 불가면 None."""
+    raw = (text or "").strip()
+    if not raw:
+        return None
+    if raw.lower().startswith("0x"):
+        raw = raw[2:]
+    try:
+        return int(raw, 16)
+    except ValueError:
+        return None
+
+
 def sha256_file(path, chunk_size=1 << 20):
     digest = hashlib.sha256()
     with open(path, "rb") as fh:
@@ -440,8 +453,64 @@ def _collect_program(program, collector):
     import_functions = []
     import_symbols = []
 
-    def _remember(name):
-        if name and len(collected_names) < MAX_COLLECTED_NAMES:
+    # Memory blocks first — 실행 세그먼트 범위를 알아야 후보 스캔에 넣을 심볼을
+    # 가릴 수 있다(Ghidra 문자열 데이터 라벨 s_…_<addr> 는 .rodata 에 산다).
+    exec_ranges = []
+    try:
+        blocks = []
+        for block in program.getMemory().getBlocks():
+            try:
+                entry = {
+                    "name": _s(block.getName()),
+                    "start": _s(block.getStart()),
+                    "size": _arg(block.getSize()),
+                    "r": bool(block.isRead()),
+                    "w": bool(block.isWrite()),
+                    "x": bool(block.isExecute()),
+                    "initialized": bool(block.isInitialized()),
+                }
+            except Exception:  # noqa: BLE001
+                continue
+            blocks.append(entry)
+            if entry["r"] and entry["w"] and entry["x"]:
+                stats["rwx_blocks"] += 1
+            if entry["x"]:
+                stats["exec_blocks"] += 1
+                start_value = _addr_int(entry["start"])
+                if start_value is not None and entry["size"] > 0:
+                    exec_ranges.append((start_value, start_value + entry["size"]))
+        stats["blocks"] = blocks[:MAX_BLOCKS]
+    except Exception as exc:  # noqa: BLE001
+        skipped.append("memory: %s" % exc)
+
+    def _in_exec(address):
+        value = _addr_int(address)
+        if value is None:
+            return False
+        return any(lo <= value < hi for lo, hi in exec_ranges)
+
+    def _is_candidate_symbol(name, address, external=False, is_function=False):
+        """후보 스캔(collected_names)에 넣을 이름인가.
+
+        Ghidra 는 문자열 데이터마다 ``s_<문자열 요약>_<hex 주소>`` 라벨을 만들고
+        (run 52763588511: ``s_fatal_runtime_error:_the_System_a_0018441d`` → BIN-CMD-002
+        오탐 후보, ``s_subprocess_00103820`` → hit_count 부풀림), 이 라벨은 실제
+        코드 심볼이 아니다. 후보 스캔에는 임포트·외부 심볼, 함수 진입점, 실행
+        세그먼트 주소의 심볼, ``::`` 포함 디맹글드 이름만 넣는다.
+        하드닝 스캔(collector.observe)은 이 필터와 무관하게 모든 이름을 본다.
+        """
+        if not name:
+            return False
+        if external or is_function:
+            return True
+        if "::" in name:
+            return True
+        return _in_exec(address)
+
+    def _remember(name, address=None, external=False, is_function=False):
+        if len(collected_names) >= MAX_COLLECTED_NAMES:
+            return
+        if _is_candidate_symbol(name, address, external=external, is_function=is_function):
             collected_names.append(name)
 
     # Functions (defined + external + thunks)
@@ -464,7 +533,7 @@ def _collect_program(program, collector):
                     if len(stats["function_samples"]) < MAX_SAMPLES:
                         stats["function_samples"].append(name)
                 collector.observe(name, "defined_function", event_point)
-            _remember(name)
+            _remember(name, event_point, external=external, is_function=not external)
     except Exception as exc:  # noqa: BLE001
         skipped.append("function_manager: %s" % exc)
 
@@ -480,7 +549,7 @@ def _collect_program(program, collector):
                 continue
             import_symbols.append(name)
             collector.observe(name, "external_symbol", address)
-            _remember(name)
+            _remember(name, address, external=True)
         for sym in symbol_table.getAllSymbols(True):
             try:
                 name = _s(sym.getName())
@@ -488,34 +557,10 @@ def _collect_program(program, collector):
             except Exception:  # noqa: BLE001
                 continue
             collector.observe(name, "symbol", address)
-            _remember(name)
+            # 실행 세그먼트 밖의 데이터 라벨(s_…_<addr>, DAT_…)은 후보 스캔에서 뺀다
+            _remember(name, address)
     except Exception as exc:  # noqa: BLE001
         skipped.append("symbol_table: %s" % exc)
-
-    # Memory blocks (section permissions as Ghidra sees them)
-    try:
-        blocks = []
-        for block in program.getMemory().getBlocks():
-            try:
-                entry = {
-                    "name": _s(block.getName()),
-                    "start": _s(block.getStart()),
-                    "size": _arg(block.getSize()),
-                    "r": bool(block.isRead()),
-                    "w": bool(block.isWrite()),
-                    "x": bool(block.isExecute()),
-                    "initialized": bool(block.isInitialized()),
-                }
-            except Exception:  # noqa: BLE001
-                continue
-            blocks.append(entry)
-            if entry["r"] and entry["w"] and entry["x"]:
-                stats["rwx_blocks"] += 1
-            if entry["x"]:
-                stats["exec_blocks"] += 1
-        stats["blocks"] = blocks[:MAX_BLOCKS]
-    except Exception as exc:  # noqa: BLE001
-        skipped.append("memory: %s" % exc)
 
     unique_functions = sorted(set(name for name in import_functions if name))
     unique_symbols = sorted(set(name for name in import_symbols if name))

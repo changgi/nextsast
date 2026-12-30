@@ -45,8 +45,14 @@ MAX_STRINGS_PER_RULE = 10
 
 # ── 심볼 필터 ──
 # Ghidra 자동 생성 이름(FUN_00101234 …)과 Rust 런타임/맹글드 원문은 매칭 대상이 아니다.
+# Ghidra 는 문자열 데이터마다 `s_<문자열 요약>_<hex 주소>` 데이터 라벨을 만든다:
+#   s_fatal_runtime_error:_the_System_a_0018441d  (run 52763588511 → BIN-CMD-002 오탐 후보)
+#   s_subprocess_00103820                         (rattle hit_count +1)
+# 1차 방어는 extract_binary_summary.py 가 데이터 라벨을 후보 스캔(`collected_names`)에서
+# 빼는 것이고, 이 패턴은 방어선이다. `system` 키워드 자체는 건드리지 않는다.
 AUTO_SYMBOL_RE = re.compile(
-    r"^(?:FUN|SUB|LAB|UNK|DAT|EXT_FUN|thunk_FUN|thunk_SUB|Ordinal|switchD|caseD)_"
+    r"^(?:(?:FUN|SUB|LAB|UNK|DAT|EXT_FUN|thunk_FUN|thunk_SUB|Ordinal|switchD|caseD)_|"
+    r"s_.+_[0-9a-f]{8,}(?:\.[0-9]+)?$)"
 )
 RUNTIME_PREFIXES = ("__rust", "rust_", "_ZN", "_RN")
 STD_NAMESPACES = frozenset({
