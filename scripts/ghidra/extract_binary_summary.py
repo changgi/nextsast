@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Ghidra 12.2 PyGhidra post-script — NextSAST Step 1 binary summary (spike).
+"""Ghidra 12.2 PyGhidra post-script — NextSAST binary summary (Step 2 · 0.2.0).
 
 Run inside Ghidra headless (PyGhidra 3.2.0, CPython 3) as::
 
@@ -11,6 +11,14 @@ It reads the analyzed program through the Ghidra API (functions, symbols,
 external imports, memory blocks) and the ELF header of the imported file
 (PIE / NX / RELRO / RWX / interpreter), then writes a ``nextsast.binary.v1``
 JSON summary plus an optional Markdown summary.
+
+Step 2 adds (see deliverables/ghidra-nextsast-spike/run-52757055880/ANALYSIS.md §4):
+  * symbol/string based risk-candidate rules (binary_risk_rules.py) — static-pie
+    Rust has 0/0 dynamic imports, so import-based API rules stay silent;
+  * Rust toolchain profiling + hardening calibration via gate_policy.json
+    (BIN-HARDEN-003/005 -> INFO for rust-static-pie; only HIGH+ blocks);
+  * every finding carries ``base_severity`` · ``severity`` · ``blocking`` ·
+    ``basis`` · ``candidate`` · ``calibrated``, plus a ``gate`` summary block.
 
 Safety constraints (ghidra-nextsast-integration-design.md §4.3):
   * never executes the analyzed binary;
@@ -32,11 +40,19 @@ import json
 import os
 import re
 import struct
+import sys
 import time
 from datetime import datetime, timezone
 
+try:  # 같은 디렉터리의 보정 룰 모듈
+    import binary_risk_rules as risk_rules
+except ImportError:  # PyGhidra 는 스크립트 디렉터리를 sys.path 에 넣지 않을 수 있다
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import binary_risk_rules as risk_rules
+
 SCHEMA = "nextsast.binary.v1"
-SCRIPT_VERSION = "0.1.0-spike"
+SCRIPT_VERSION = "0.2.0-step2"
+SPIKE_NAME = "ghidra-nextsast-step2"
 
 # Limits keep the JSON/Markdown artifact bounded even on large binaries.
 MAX_LIST = 300          # per-list cap for imports / symbols
@@ -44,6 +60,7 @@ MAX_DANGER_ITEMS = 200  # cap for dangerous_api entries
 MAX_ADDRESSES = 5       # addresses kept per dangerous API hit
 MAX_BLOCKS = 128        # memory blocks written to JSON
 MAX_SAMPLES = 50        # function name samples
+MAX_COLLECTED_NAMES = 50000  # unique symbol/function names fed to the risk rules
 
 # ── Rule subset for the Step 1 spike (mirrors rules/binary_rules.py draft §4.5) ──
 DANGEROUS_API_RULES = (
@@ -313,16 +330,21 @@ def parse_elf_hardening(path):
 # Pure findings helpers
 # ──────────────────────────────────────────────────────────────────────────────
 def finding(rule_id, severity, cwe, message, evidence, confidence,
-            address=None, function=None):
+            address=None, function=None, basis="unknown", candidate=False):
     return {
         "rule_id": rule_id,
         "severity": severity,
+        "base_severity": severity,
         "cwe": cwe,
         "message": message,
         "address": address,
         "function": function,
         "evidence": evidence,
         "confidence": confidence,
+        "basis": basis,
+        "candidate": bool(candidate),
+        "blocking": False,
+        "calibrated": None,
     }
 
 
@@ -412,9 +434,15 @@ def _collect_program(program, collector):
         "blocks": [],
         "rwx_blocks": 0,
         "exec_blocks": 0,
+        "collected_names": [],
     }
+    collected_names = stats["collected_names"]
     import_functions = []
     import_symbols = []
+
+    def _remember(name):
+        if name and len(collected_names) < MAX_COLLECTED_NAMES:
+            collected_names.append(name)
 
     # Functions (defined + external + thunks)
     try:
@@ -436,6 +464,7 @@ def _collect_program(program, collector):
                     if len(stats["function_samples"]) < MAX_SAMPLES:
                         stats["function_samples"].append(name)
                 collector.observe(name, "defined_function", event_point)
+            _remember(name)
     except Exception as exc:  # noqa: BLE001
         skipped.append("function_manager: %s" % exc)
 
@@ -451,6 +480,7 @@ def _collect_program(program, collector):
                 continue
             import_symbols.append(name)
             collector.observe(name, "external_symbol", address)
+            _remember(name)
         for sym in symbol_table.getAllSymbols(True):
             try:
                 name = _s(sym.getName())
@@ -458,6 +488,7 @@ def _collect_program(program, collector):
             except Exception:  # noqa: BLE001
                 continue
             collector.observe(name, "symbol", address)
+            _remember(name)
     except Exception as exc:  # noqa: BLE001
         skipped.append("symbol_table: %s" % exc)
 
@@ -505,8 +536,9 @@ def _guess_stripped(stats):
     return bool(stats["named_functions"] == 0 and stats["external_functions"] < 5)
 
 
-def build_findings(hardening, stats, danger_items, elf, analysis_timed_out, skipped):
-    """Turn facts into nextsast.binary.v1 findings (spike subset of §4.5)."""
+def build_findings(hardening, stats, danger_items, elf, analysis_timed_out, skipped,
+                   candidates=None):
+    """Turn facts into nextsast.binary.v1 findings (spike subset of §4.5 + Step 2 candidates)."""
     findings = []
     stripped_guess = _guess_stripped(stats)
     symbol_confidence = "low" if stripped_guess else "medium"
@@ -516,7 +548,7 @@ def build_findings(hardening, stats, danger_items, elf, analysis_timed_out, skip
             findings.append(finding(
                 "BIN-HARDEN-001", "MEDIUM", "CWE-693",
                 "PIE/ASLR 미적용 — ELF 타입이 %s (비-PIE)" % elf["elf_type"],
-                {"elf_type": elf["elf_type"]}, "high",
+                {"elf_type": elf["elf_type"]}, "high", basis="header",
             ))
         if not hardening["nx"]:
             findings.append(finding(
@@ -526,7 +558,7 @@ def build_findings(hardening, stats, danger_items, elf, analysis_timed_out, skip
                     "gnu_stack_present": elf["gnu_stack_present"],
                     "gnu_stack_exec": elf["gnu_stack_exec"],
                 },
-                "high",
+                "high", basis="header",
             ))
         if hardening["relro"] != "full":
             findings.append(finding(
@@ -537,13 +569,13 @@ def build_findings(hardening, stats, danger_items, elf, analysis_timed_out, skip
                     "gnu_relro_present": elf["gnu_relro_present"],
                     "bind_now": elf["bind_now"],
                 },
-                "high",
+                "high", basis="header",
             ))
         if hardening["rwx_segments"] > 0:
             findings.append(finding(
                 "BIN-PACK-001", "MEDIUM", "CWE-693",
                 "RWX 권한의 PT_LOAD 세그먼트 %d개" % hardening["rwx_segments"],
-                {"rwx_segments": hardening["rwx_segments"]}, "high",
+                {"rwx_segments": hardening["rwx_segments"]}, "high", basis="header",
             ))
     else:
         skipped = list(skipped) + ["elf: %s" % elf.get("reason", "unavailable")]
@@ -558,7 +590,7 @@ def build_findings(hardening, stats, danger_items, elf, analysis_timed_out, skip
                 "symbols_scanned": stats["symbols_total"],
                 "stripped_guess": stripped_guess,
             },
-            symbol_confidence,
+            symbol_confidence, basis="symbol",
         ))
     if not hardening["fortify"]:
         findings.append(finding(
@@ -569,7 +601,7 @@ def build_findings(hardening, stats, danger_items, elf, analysis_timed_out, skip
                 "symbols_scanned": stats["symbols_total"],
                 "stripped_guess": stripped_guess,
             },
-            symbol_confidence,
+            symbol_confidence, basis="symbol",
         ))
 
     for item in danger_items:
@@ -586,20 +618,40 @@ def build_findings(hardening, stats, danger_items, elf, analysis_timed_out, skip
             },
             "medium",
             address=address,
-            function=item["api"],
+            function=item["api"], basis="import",
+        ))
+
+    # Step 2 — 심볼명·문자열 기반 위험 동작 후보(도달성 미계산 · policy 가 차단 여부 결정)
+    for item in candidates or ():
+        sample_symbols = item.get("symbol_names") or []
+        evidence = {
+            "category": item.get("category"),
+            "basis": list(item.get("basis") or []),
+            "matches": list(item.get("matches") or []),
+            "symbol_names": sample_symbols,
+            "string_samples": list(item.get("string_samples") or []),
+            "hit_count": item.get("hit_count", 0),
+            "note": "step2 candidate: symbol/string match only; reachability not computed",
+        }
+        findings.append(finding(
+            item["rule_id"], item["severity"], item["cwe"],
+            "위험 동작 후보(심볼/문자열, 도달성 미계산): %s" % item.get("title", item["rule_id"]),
+            evidence, item.get("confidence", "low"),
+            function=sample_symbols[0] if sample_symbols else None,
+            basis="+".join(item.get("basis") or []), candidate=True,
         ))
 
     if analysis_timed_out:
         findings.append(finding(
             "BIN-COVERAGE-001", "INFO", None,
             "Ghidra 분석 타임아웃 — 결과 불완전(공백 명시)",
-            {"analysis_timed_out": True}, "high",
+            {"analysis_timed_out": True}, "high", basis="status",
         ))
     if skipped:
         findings.append(finding(
             "BIN-COVERAGE-001", "INFO", None,
             "일부 항목 수집 실패 — coverage.skipped 참조",
-            {"skipped": list(skipped)}, "high",
+            {"skipped": list(skipped)}, "high", basis="status",
         ))
     return findings
 
@@ -643,10 +695,27 @@ def build_summary(program, executable_path_hint=None, analysis_timed_out=None,
 
     elf = parse_elf_hardening(exe_path)
 
+    # Step 2 — 문자열(파일 바이트만 읽음)과 보정 룰 모듈, 게이트 정책
+    strings = []
+    if exe_path and os.path.isfile(exe_path):
+        try:
+            strings = risk_rules.extract_printable_strings(exe_path)
+        except OSError as exc:
+            skipped.append("strings: %s" % exc)
+    policy = None
+    try:
+        policy = risk_rules.load_policy()
+    except (OSError, ValueError) as exc:
+        skipped.append("policy: %s" % exc)
+
     collector = NameCollector()
     stats, imports, collect_skipped = _collect_program(program, collector)
     skipped.extend(collect_skipped)
     danger_items = collector.danger_list()
+
+    collected_names = stats["collected_names"]
+    toolchain = risk_rules.detect_toolchain(strings, collected_names, kind=elf.get("kind"))
+    candidates = risk_rules.scan_risk_candidates(collected_names, strings)
 
     hardening = {
         "pie": elf.get("pie"),
@@ -685,8 +754,40 @@ def build_summary(program, executable_path_hint=None, analysis_timed_out=None,
     }
 
     findings = build_findings(
-        hardening, stats, danger_items, elf, analysis_timed_out, skipped
+        hardening, stats, danger_items, elf, analysis_timed_out, skipped,
+        candidates=candidates,
     )
+
+    if policy is not None:
+        findings, _meta = risk_rules.calibrate_findings(findings, toolchain["profile"], policy)
+        _recal, gate_result = risk_rules.evaluate_summary(
+            {"toolchain": toolchain, "findings": findings}, policy
+        )
+        gate = {
+            "policy_id": policy.get("policy_id"),
+            "profile": gate_result["profile"],
+            "threshold": gate_result["threshold"],
+            "verdict": gate_result["verdict"],
+            "blocking_total": gate_result["blocking_total"],
+            "advisory_total": gate_result["advisory_total"],
+            "candidate_total": gate_result["candidate_total"],
+            "coverage_total": gate_result["coverage_total"],
+            "calibrated_total": gate_result["calibrated_total"],
+            "blocking_rules": sorted({f["rule_id"] for f in gate_result["blocking"]}),
+        }
+    else:
+        gate = {
+            "policy_id": None,
+            "profile": toolchain["profile"],
+            "threshold": None,
+            "verdict": "incomplete",
+            "blocking_total": 0,
+            "advisory_total": 0,
+            "candidate_total": len(candidates),
+            "coverage_total": 1,
+            "calibrated_total": 0,
+            "blocking_rules": [],
+        }
 
     engine = {
         "ghidra": _ghidra_version(),
@@ -704,10 +805,11 @@ def build_summary(program, executable_path_hint=None, analysis_timed_out=None,
 
     return {
         "schema": SCHEMA,
-        "spike": "ghidra-nextsast-step1",
+        "spike": SPIKE_NAME,
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "artifact": artifact,
         "engine": engine,
+        "toolchain": toolchain,
         "hardening": hardening,
         "symbols": {
             "total": stats["symbols_total"],
@@ -721,15 +823,21 @@ def build_summary(program, executable_path_hint=None, analysis_timed_out=None,
         "imports": imports,
         "memory_blocks": stats["blocks"],
         "dangerous_api": danger_items,
+        "risk_candidates": candidates,
         "findings": findings,
+        "gate": gate,
         "summary": {
             "findings_total": len(findings),
             "by_severity": severity_counts,
             "dangerous_api_total": len(danger_items),
+            "risk_candidate_total": len(candidates),
+            "blocking_total": gate["blocking_total"],
+            "calibrated_total": gate["calibrated_total"],
         },
         "coverage": {
             "functions": stats["functions_total"],
             "symbols": stats["symbols_total"],
+            "strings_scanned": len(strings),
             "skipped": list(skipped),
         },
     }
@@ -770,6 +878,21 @@ def render_markdown(summary):
             engine["elapsed_ms"],
         )
     )
+    toolchain = summary.get("toolchain") or {}
+    if toolchain:
+        lines.append(
+            "- toolchain: profile `%s` · rust=%s · evidence %s"
+            % (toolchain.get("profile"), toolchain.get("rust"),
+               ", ".join(toolchain.get("evidence") or []) or "—")
+        )
+    gate = summary.get("gate") or {}
+    if gate:
+        lines.append(
+            "- gate: policy `%s` · threshold `%s` · verdict **%s** · blocking %s · candidates %s · calibrated %s"
+            % (gate.get("policy_id"), gate.get("threshold"), gate.get("verdict"),
+               gate.get("blocking_total"), gate.get("candidate_total"),
+               gate.get("calibrated_total"))
+        )
     lines.append("")
     lines.append("## Hardening")
     lines.append("| pie | nx | relro | canary | fortify | rwx_seg | rwx_blk | interp | elf_type |")
@@ -811,15 +934,32 @@ def render_markdown(summary):
     else:
         lines.append("없음")
     lines.append("")
+    lines.append("## Risk candidates (%d)" % len(summary.get("risk_candidates") or []))
+    if summary.get("risk_candidates"):
+        lines.append("| rule | category | severity | confidence | basis | hits | matches |")
+        lines.append("|---|---|---|---|---:|---:|---|")
+        for item in summary["risk_candidates"]:
+            lines.append(
+                "| %s | %s | %s | %s | %s | %s | %s |"
+                % (
+                    item["rule_id"], item.get("category"), item["severity"],
+                    item.get("confidence"), "+".join(item.get("basis") or []),
+                    item.get("hit_count"), _code_join(item.get("matches") or [], 8),
+                )
+            )
+    else:
+        lines.append("없음")
+    lines.append("")
     lines.append("## Findings (%d)" % len(summary["findings"]))
     if summary["findings"]:
-        lines.append("| rule | severity | cwe | confidence | message |")
-        lines.append("|---|---|---|---|---|")
+        lines.append("| rule | severity | blocking | candidate | cwe | confidence | message |")
+        lines.append("|---|---|---|---|---|---|---|")
         for item in summary["findings"]:
             lines.append(
-                "| %s | %s | %s | %s | %s |"
+                "| %s | %s | %s | %s | %s | %s | %s |"
                 % (
-                    item["rule_id"], item["severity"], item["cwe"] or "—",
+                    item["rule_id"], item["severity"], item.get("blocking", False),
+                    item.get("candidate", False), item["cwe"] or "—",
                     item["confidence"], item["message"],
                 )
             )
@@ -828,8 +968,9 @@ def render_markdown(summary):
     lines.append("")
     lines.append("## Coverage")
     lines.append(
-        "- functions: %s · symbols: %s · skipped: %s"
+        "- functions: %s · symbols: %s · strings scanned: %s · skipped: %s"
         % (summary["coverage"]["functions"], summary["coverage"]["symbols"],
+           summary["coverage"].get("strings_scanned"),
            "; ".join(summary["coverage"]["skipped"]) or "none")
     )
     lines.append("")
